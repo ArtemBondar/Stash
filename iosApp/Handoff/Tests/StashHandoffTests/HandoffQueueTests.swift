@@ -3,6 +3,31 @@ import XCTest
 @testable import StashHandoff
 
 final class HandoffQueueTests: XCTestCase {
+    func testConcurrentPublishersPreserveDistinctCapturesAndDeduplicateRetries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let entries = (0..<20).map { HandoffEnvelope(id: UUID(), text: "capture \($0)", createdAt: Int64($0)) }
+        let attempts = entries + entries
+        let lock = NSLock()
+        var failures: [Error] = []
+
+        DispatchQueue.concurrentPerform(iterations: attempts.count) { index in
+            do {
+                try HandoffQueue(root: root).publish(attempts[index])
+            } catch {
+                lock.lock()
+                failures.append(error)
+                lock.unlock()
+            }
+        }
+
+        XCTAssertTrue(failures.isEmpty, "Concurrent publishes failed: \(failures)")
+        let pending = try HandoffQueue(root: root).pending()
+        XCTAssertEqual(pending.count, entries.count)
+        XCTAssertEqual(Set(pending.map(\.id)), Set(entries.map(\.id)))
+        for entry in entries { XCTAssertTrue(pending.contains(entry)) }
+    }
+
     func testCorruptPublishedEntryDoesNotPermanentlyBlockStageRecovery() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
