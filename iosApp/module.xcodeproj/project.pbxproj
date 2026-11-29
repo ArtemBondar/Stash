@@ -42,7 +42,7 @@
 		1190B42EAAD8C387AE0C7715 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		A49CFD63DEA202D2D91DB9D3 /* Stash.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stash.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B5CA0C6D31B66EF4CF7614F8 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.info; name = Info.plist; path = src/Info.plist; sourceTree = "<group>"; };
-		D2EB0BA330BA5F98CFE8C65C /* ShareController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareController.swift; path = ShareExtension/ShareController.swift; sourceTree = "<group>"; };
+		D2EB0BA330BA5F98CFE8C65C /* ShareController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareController.swift; path = Handoff/Sources/StashHandoff/ShareController.swift; sourceTree = "<group>"; };
 		EFA6BDD20366C16772CA3ACD /* HandoffQueue.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HandoffQueue.swift; path = Handoff/Sources/StashHandoff/HandoffQueue.swift; sourceTree = "<group>"; };
 		FB148AA66F0968F920ECE65C /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
