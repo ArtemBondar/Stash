@@ -124,4 +124,4 @@ The desktop app now has a standalone quick-capture launch mode in 1C. The shared
 
 **Next task:** audit the existing screens and components against the design system, starting with the standalone desktop quick-capture window. Then continue 1C with sidebar navigation and web quick-add.
 
-The first iOS native share slice adds an App Group queue and startup import into Room. See the iOS handoff section in [architecture](architecture.md) for the supported input, startup-only import, signing requirements, and outstanding device and durability checks. It does not complete all Phase 1D acceptance criteria.
+The first iOS native share slice adds an App Group queue and startup and foreground import into Room. See the iOS handoff section in [architecture](architecture.md) for the supported input, startup-only import, signing requirements, and outstanding device and durability checks. It does not complete all Phase 1D acceptance criteria.
