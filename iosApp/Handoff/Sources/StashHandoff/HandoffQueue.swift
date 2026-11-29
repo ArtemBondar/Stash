@@ -106,7 +106,14 @@ public struct HandoffQueue {
             }
             let destination = url("item-", item.id)
             if files.fileExists(atPath: destination.path) {
-                guard try read(destination) == item else { throw HandoffError.conflict }
+                let published: HandoffEnvelope
+                do {
+                    published = try read(destination)
+                } catch HandoffError.corruptEntry {
+                    try quarantine(destination)
+                    throw HandoffError.corruptEntry
+                }
+                guard published == item else { throw HandoffError.conflict }
                 try files.removeItem(at: stage)
             } else {
                 try flush(stage)
