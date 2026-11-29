@@ -82,3 +82,15 @@ class CaptureShortcutTest {
         assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(true, true, true, false, false))
     }
 }
+
+class InboxDestinationTest {
+    @Test fun destinationsFilterSearchResultsByStoredKind() {
+        val link = Capture("link", "https://example.com", CaptureKind.LINK, 2)
+        val note = Capture("note", "See https://example.com", CaptureKind.NOTE, 1)
+        val searchResults = listOf(link, note)
+        assertEquals(searchResults, InboxDestination.INBOX.filter(searchResults))
+        assertEquals(listOf(link), InboxDestination.LINKS.filter(searchResults))
+        assertEquals(listOf(note), InboxDestination.NOTES.filter(searchResults))
+        assertEquals(emptyList(), InboxDestination.LINKS.filter(listOf(note)))
+    }
+}

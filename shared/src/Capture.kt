@@ -4,6 +4,13 @@ const val LOCAL_PROFILE = "local"
 
 enum class CaptureKind { LINK, NOTE }
 
+enum class InboxDestination(val label: String, private val kind: CaptureKind?) {
+    INBOX("Inbox", null), LINKS("Links", CaptureKind.LINK), NOTES("Notes", CaptureKind.NOTE);
+
+    fun filter(items: List<Capture>): List<Capture> =
+        if (kind == null) items else items.filter { it.kind == kind }
+}
+
 data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE)
 
 class CaptureConflict : IllegalStateException("This capture ID already belongs to different content. Copy your text and try again.")
