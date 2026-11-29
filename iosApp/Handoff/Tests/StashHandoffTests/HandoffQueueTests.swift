@@ -3,6 +3,24 @@ import XCTest
 @testable import StashHandoff
 
 final class HandoffQueueTests: XCTestCase {
+    func testUnsupportedVersionRemainsAvailableForANewerApp() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for prefix in ["item-", ".stage-"] {
+            let file = root.appendingPathComponent(prefix + UUID().uuidString.lowercased())
+            let bytes = Data("{\"version\":2}".utf8)
+            try bytes.write(to: file)
+            let queue = HandoffQueue(root: root)
+            for _ in 0..<2 {
+                XCTAssertThrowsError(try queue.pending()) { error in
+                    guard case HandoffError.unsupportedVersion = error else { return XCTFail("Unexpected error: \(error)") }
+                }
+                XCTAssertEqual(try Data(contentsOf: file), bytes)
+            }
+            try FileManager.default.removeItem(at: file)
+        }
+    }
     func testConcurrentPublishersPreserveDistinctCapturesAndDeduplicateRetries() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

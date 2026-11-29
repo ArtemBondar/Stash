@@ -31,6 +31,7 @@ public enum HandoffError: Error {
     case invalidEnvelope
     case conflict
     case corruptEntry
+    case unsupportedVersion
 }
 
 /// Cross-process file queue. Call acknowledge only after the database transaction commits.
@@ -130,6 +131,10 @@ public struct HandoffQueue {
 
     private func read(_ file: URL) throws -> HandoffEnvelope {
         let data = try Data(contentsOf: file)
+        struct Version: Decodable { let version: Int }
+        if let version = try? JSONDecoder().decode(Version.self, from: data), version.version != 1 {
+            throw HandoffError.unsupportedVersion
+        }
         guard let item = try? JSONDecoder().decode(HandoffEnvelope.self, from: data),
               item.version == 1, !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw HandoffError.corruptEntry
