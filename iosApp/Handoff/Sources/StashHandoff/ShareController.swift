@@ -8,6 +8,7 @@ final class ShareController: UIViewController {
     private let done = UIButton(type: .system)
     private var entry: HandoffEnvelope?
     private var started = false
+    private var saved = false
     var providers: (() -> [NSItemProvider])?
     var sharedFolder: () -> URL? = { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.org.example.stash") }
     var publish: (HandoffEnvelope, URL) throws -> Void = { entry, folder in
@@ -43,7 +44,9 @@ final class ShareController: UIViewController {
         let providers = providers?() ?? (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         let supported = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.text.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
         guard !supported.isEmpty, supported.count == providers.count else {
-            status.text = "This content cannot be saved to Stash."; return
+            status.text = "This content cannot be saved to Stash."
+            done.isHidden = false
+            return
         }
         let group = DispatchGroup()
         var values = Array<String?>(repeating: nil, count: supported.count)
@@ -63,7 +66,11 @@ final class ShareController: UIViewController {
                 return
             }
             let text = values.compactMap { $0 }.joined(separator: "\n")
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self.status.text = "Shared content is empty."; return }
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                self.status.text = "Shared content is empty."
+                self.done.isHidden = false
+                return
+            }
             self.entry = HandoffEnvelope(id: UUID(), text: text, createdAt: Int64(Date().timeIntervalSince1970 * 1000))
             self.save()
         }
@@ -84,13 +91,23 @@ final class ShareController: UIViewController {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try self.publish(entry, folder)
-                DispatchQueue.main.async { self.status.text = "Saved to Stash"; self.done.isHidden = false }
+                DispatchQueue.main.async {
+                    self.saved = true
+                    self.status.text = "Saved to Stash"
+                    self.done.isHidden = false
+                }
             } catch {
                 DispatchQueue.main.async { self.status.text = "Could not save. Please retry."; self.retry.isHidden = false }
             }
         }
     }
-    @objc private func finish() { extensionContext?.completeRequest(returningItems: nil) }
+    @objc private func finish() {
+        if saved {
+            extensionContext?.completeRequest(returningItems: nil)
+        } else {
+            extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
+        }
+    }
 }
 
 #endif

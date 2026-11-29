@@ -65,6 +65,8 @@ Use the [Stash design system](design-system.md) as the acceptance criteria for e
 
 Do not let UI breadth postpone 1D's capture proof. Bring a blocker back to phase 0 immediately. Initial technical probes are not release-quality share integrations; 1D hardens them with the shared contracts.
 
+iOS Share Extension failure handling: unsupported or empty content offers Done, which cancels the unsaved request; successful handoffs complete only after publication. Read and storage failures retain Retry.
+
 ## Phase 2 — synchronized accounts
 
 | Slice | Write these failing tests first | Smallest deliverable / acceptance |
