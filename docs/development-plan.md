@@ -130,4 +130,4 @@ The first iOS native share slice adds an App Group queue and startup and foregro
 
 The handoff queue has a macOS host test for concurrent publishers and repeated submission of the same envelopes. Removing its file lock made that test fail. This exercises concurrent callers in one process; separate app/extension processes, device interruption, and power-loss behavior still need verification.
 
-The iOS share extension offers Cancel after a read or storage failure. Cancel abandons the unsaved request; Retry keeps the original envelope identity after a storage failure. The action is hidden while a retry is in progress and changes to Done only after successful publication.
+The iOS share extension offers Cancel after a read failure or unavailable storage before publication. After a publication error, it warns that the capture may have been saved and offers Close or Retry; retry keeps the original envelope identity. The action is hidden while a retry is in progress and changes to Done only after successful publication.

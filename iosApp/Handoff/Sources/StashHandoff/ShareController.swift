@@ -9,6 +9,7 @@ final class ShareController: UIViewController {
     private var entry: HandoffEnvelope?
     private var started = false
     private var saved = false
+    private var publicationUncertain = false
     var providers: (() -> [NSItemProvider])?
     var sharedFolder: () -> URL? = { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.org.example.stash") }
     var publish: (HandoffEnvelope, URL) throws -> Void = { entry, folder in
@@ -86,10 +87,14 @@ final class ShareController: UIViewController {
     private func save() {
         guard let entry else { return }
         guard let folder = sharedFolder() else {
-            status.text = "Shared storage is unavailable. Please retry."
-            retry.isHidden = false
-            done.setTitle("Cancel", for: .normal)
-            done.isHidden = false
+            if publicationUncertain {
+                showUncertainPublication()
+            } else {
+                status.text = "Shared storage is unavailable. Please retry."
+                retry.isHidden = false
+                done.setTitle("Cancel", for: .normal)
+                done.isHidden = false
+            }
             return
         }
         retry.isHidden = true; done.isHidden = true; status.text = "Saving…"
@@ -104,14 +109,19 @@ final class ShareController: UIViewController {
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.status.text = "Could not save. Please retry."
-                    self.retry.isHidden = false
-                    self.done.setTitle("Cancel", for: .normal)
-                    self.done.isHidden = false
+                    self.publicationUncertain = true
+                    self.showUncertainPublication()
                 }
             }
         }
     }
+    private func showUncertainPublication() {
+        status.text = "This may have been saved. Retry to confirm, or close."
+        retry.isHidden = false
+        done.setTitle("Close", for: .normal)
+        done.isHidden = false
+    }
+
     @objc private func finish() {
         if saved {
             extensionContext?.completeRequest(returningItems: nil)
