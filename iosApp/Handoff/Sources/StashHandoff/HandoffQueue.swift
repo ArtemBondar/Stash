@@ -1,0 +1,160 @@
+import Darwin
+import Foundation
+
+/// Converts supported item-provider representations without losing their text.
+func sharedText(from value: Any?) -> String? {
+    switch value {
+    case let text as String: return text
+    case let text as NSAttributedString: return text.string
+    case let url as URL: return url.absoluteString
+    case let data as Data: return String(data: data, encoding: .utf8)
+    default: return nil
+    }
+}
+
+/// The identifier and creation time are retained when an entry is imported into Room.
+public struct HandoffEnvelope: Codable, Equatable {
+    public let version: Int
+    public let id: UUID
+    public let text: String
+    public let createdAt: Int64
+
+    public init(id: UUID, text: String, createdAt: Int64) {
+        self.version = 1
+        self.id = id
+        self.text = text
+        self.createdAt = createdAt
+    }
+}
+
+public enum HandoffError: Error {
+    case invalidEnvelope
+    case conflict
+    case corruptEntry
+}
+
+/// Cross-process file queue. Call acknowledge only after the database transaction commits.
+public struct HandoffQueue {
+    private let root: URL
+    private let files = FileManager.default
+
+    public init(root: URL) { self.root = root }
+
+    public func publish(_ entry: HandoffEnvelope) throws {
+        guard entry.version == 1, !entry.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HandoffError.invalidEnvelope
+        }
+        try withLock {
+            try recoverStages()
+            let destination = url("item-", entry.id)
+            if files.fileExists(atPath: destination.path) {
+                guard try read(destination) == entry else { throw HandoffError.conflict }
+                try flush(destination)
+                try flush(root)
+                return
+            }
+            let stage = url(".stage-", entry.id)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode(entry).write(to: stage, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+            try flush(stage)
+            try flush(root)
+            try renameFile(stage, destination)
+            try flush(root)
+        }
+    }
+
+    public func pending() throws -> [HandoffEnvelope] {
+        try withLock {
+            try recoverStages()
+            return try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix("item-") }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .map { file in
+                    do {
+                        let item = try read(file)
+                        guard file.lastPathComponent == url("item-", item.id).lastPathComponent else { throw HandoffError.corruptEntry }
+                        return item
+                    } catch HandoffError.corruptEntry {
+                        try quarantine(file)
+                        throw HandoffError.corruptEntry
+                    }
+                }
+        }
+    }
+
+    public func acknowledge(_ entry: HandoffEnvelope) throws {
+        try withLock {
+            let file = url("item-", entry.id)
+            guard files.fileExists(atPath: file.path) else { return }
+            guard try read(file) == entry else { throw HandoffError.conflict }
+            try files.removeItem(at: file)
+            try flush(root)
+        }
+    }
+
+    private func recoverStages() throws {
+        for stage in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            where stage.lastPathComponent.hasPrefix(".stage-") {
+            let item: HandoffEnvelope
+            do {
+                item = try read(stage)
+                guard stage.lastPathComponent == url(".stage-", item.id).lastPathComponent else { throw HandoffError.corruptEntry }
+            } catch HandoffError.corruptEntry {
+                try quarantine(stage)
+                throw HandoffError.corruptEntry
+            }
+            let destination = url("item-", item.id)
+            if files.fileExists(atPath: destination.path) {
+                guard try read(destination) == item else { throw HandoffError.conflict }
+                try files.removeItem(at: stage)
+            } else {
+                try flush(stage)
+                try renameFile(stage, destination)
+            }
+            try flush(root)
+        }
+    }
+
+    private func quarantine(_ file: URL) throws {
+        try renameFile(file, root.appendingPathComponent(".quarantine-" + UUID().uuidString.lowercased()))
+        try flush(root)
+    }
+
+    private func read(_ file: URL) throws -> HandoffEnvelope {
+        let data = try Data(contentsOf: file)
+        guard let item = try? JSONDecoder().decode(HandoffEnvelope.self, from: data),
+              item.version == 1, !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HandoffError.corruptEntry
+        }
+        return item
+    }
+
+    private func url(_ prefix: String, _ id: UUID) -> URL {
+        root.appendingPathComponent(prefix + id.uuidString.lowercased())
+    }
+
+    private func withLock<T>(_ action: () throws -> T) throws -> T {
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        try flush(root.deletingLastPathComponent())
+        let fd = open(root.appendingPathComponent(".lock").path, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { throw posixError() }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX) == 0 else { throw posixError() }
+        defer { flock(fd, LOCK_UN) }
+        return try action()
+    }
+
+    private func flush(_ file: URL) throws {
+        let fd = open(file.path, O_RDONLY)
+        guard fd >= 0 else { throw posixError() }
+        defer { close(fd) }
+        guard fsync(fd) == 0 else { throw posixError() }
+    }
+
+    private func renameFile(_ source: URL, _ destination: URL) throws {
+        guard rename(source.path, destination.path) == 0 else { throw posixError() }
+    }
+
+    private func posixError() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+}

@@ -1,0 +1,69 @@
+import Foundation
+import XCTest
+@testable import StashHandoff
+
+final class HandoffQueueTests: XCTestCase {
+    func testSharedTextNormalizesProviderRepresentations() {
+        XCTAssertEqual(sharedText(from: "plain"), "plain")
+        XCTAssertEqual(sharedText(from: NSAttributedString(string: "attributed")), "attributed")
+        XCTAssertEqual(sharedText(from: URL(string: "https://example.com")!), "https://example.com")
+        XCTAssertEqual(sharedText(from: Data("hello 🌍".utf8)), "hello 🌍")
+        XCTAssertNil(sharedText(from: Data([0xff])))
+        XCTAssertNil(sharedText(from: nil))
+    }
+
+    func testPublishIsIdempotentAndRejectsConflictingContent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = HandoffQueue(root: root)
+        let id = UUID()
+        let item = HandoffEnvelope(id: id, text: "A link and https://example.com", createdAt: 42)
+        try queue.publish(item)
+        try queue.publish(item)
+        XCTAssertEqual(try queue.pending(), [item])
+        XCTAssertThrowsError(try queue.publish(HandoffEnvelope(id: id, text: "different", createdAt: 42)))
+        XCTAssertEqual(try queue.pending(), [item])
+    }
+
+    func testRemovalAndCorruptEntriesPreserveOtherData() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = HandoffQueue(root: root)
+        let first = HandoffEnvelope(id: UUID(), text: "first", createdAt: 1)
+        let second = HandoffEnvelope(id: UUID(), text: "second", createdAt: 2)
+        try queue.publish(first)
+        try queue.publish(second)
+        try Data("bad".utf8).write(to: root.appendingPathComponent("item-\(UUID().uuidString.lowercased())"))
+        XCTAssertThrowsError(try queue.pending())
+        XCTAssertEqual(Set(try queue.pending().map(\.id)), Set([first.id, second.id]))
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).contains { $0.hasPrefix(".quarantine-") })
+    }
+    func testRecoversStagedEntryAndAcknowledgesOnlyMatchingContent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let item = HandoffEnvelope(id: UUID(), text: "recover", createdAt: 7)
+        let stage = root.appendingPathComponent(".stage-" + item.id.uuidString.lowercased())
+        try JSONEncoder().encode(item).write(to: stage)
+        let queue = HandoffQueue(root: root)
+        XCTAssertEqual(try queue.pending(), [item])
+        XCTAssertThrowsError(try queue.acknowledge(HandoffEnvelope(id: item.id, text: "different", createdAt: 7)))
+        XCTAssertEqual(try queue.pending(), [item])
+        try queue.acknowledge(item)
+        XCTAssertTrue(try queue.pending().isEmpty)
+    }
+
+    func testCorruptStageIsPreservedForInspection() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let bytes = Data("incomplete".utf8)
+        try bytes.write(to: root.appendingPathComponent(".stage-" + UUID().uuidString.lowercased()))
+        let queue = HandoffQueue(root: root)
+        XCTAssertThrowsError(try queue.pending())
+        let quarantined = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix(".quarantine-") })
+        XCTAssertEqual(try Data(contentsOf: quarantined), bytes)
+        XCTAssertTrue(try queue.pending().isEmpty)
+    }
+
+}
