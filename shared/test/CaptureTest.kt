@@ -68,3 +68,15 @@ class CaptureFeedbackTest {
         assertEquals("This capture could not be saved. Copy your text and start a new capture.", captureFailureMessage(CaptureConflict()))
     }
 }
+
+class CaptureShortcutTest {
+    @Test fun shortcutDoesNotSubmitDuringTextComposition() {
+        assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(true, true, true, true, true))
+        assertEquals(CaptureShortcutAction.SUBMIT, captureShortcutAction(true, true, true, false, true))
+        assertEquals(CaptureShortcutAction.CONSUME, captureShortcutAction(true, false, true, false, false))
+        assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(true, true, false, false, true))
+        assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(false, true, true, false, true))
+        // A key-up that ended composition must not submit without a matching shortcut key-down.
+        assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(true, true, true, false, false))
+    }
+}

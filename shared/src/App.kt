@@ -43,6 +43,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -171,17 +172,30 @@ private fun CaptureEditor(
     text: String, onTextChange: (String) -> Unit, saving: Boolean, saved: Boolean,
     error: String?, onSave: () -> Unit,
 ) {
+    var fieldValue by remember { mutableStateOf(TextFieldValue(text)) }
+    var shortcutArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(text) {
+        if (fieldValue.text != text) fieldValue = TextFieldValue(text)
+    }
     Text("Quick capture", style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
-        value = text,
-        onValueChange = onTextChange,
+        value = fieldValue,
+        onValueChange = { value ->
+            fieldValue = value
+            if (value.text != text) onTextChange(value.text)
+        },
         label = { Text("Link or text") },
         maxLines = 5,
         modifier = Modifier.fillMaxWidth().onPreviewKeyEvent {
-            if (it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed)) {
-                if (it.type == KeyEventType.KeyUp) onSave()
-                true
-            } else false
+            val isEnter = it.key == Key.Enter
+            val isKeyUp = it.type == KeyEventType.KeyUp
+            val action = captureShortcutAction(isEnter, isKeyUp, it.isCtrlPressed || it.isMetaPressed, fieldValue.composition != null, shortcutArmed)
+            if (isEnter) shortcutArmed = !isKeyUp && action == CaptureShortcutAction.CONSUME
+            when (action) {
+                CaptureShortcutAction.PASS -> false
+                CaptureShortcutAction.CONSUME -> true
+                CaptureShortcutAction.SUBMIT -> { onSave(); true }
+            }
         },
     )
     Text("Use Ctrl+Enter or Command+Enter to save", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
