@@ -52,3 +52,12 @@ class InboxReadGeneration {
     fun isCurrent(snapshot: Int): Boolean = snapshot == current
     fun applyIfCurrent(snapshot: Int, update: () -> Unit) { if (isCurrent(snapshot)) update() }
 }
+
+internal enum class CaptureShortcutAction { PASS, CONSUME, SUBMIT }
+
+internal fun captureShortcutAction(isEnter: Boolean, isKeyUp: Boolean, hasModifier: Boolean, isComposing: Boolean, isArmed: Boolean): CaptureShortcutAction = when {
+    !isEnter || !hasModifier || isComposing -> CaptureShortcutAction.PASS
+    isKeyUp && isArmed -> CaptureShortcutAction.SUBMIT
+    isKeyUp -> CaptureShortcutAction.PASS
+    else -> CaptureShortcutAction.CONSUME
+}
