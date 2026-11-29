@@ -104,8 +104,7 @@ fun App(store: CaptureStore) {
         scope.launch {
             try {
                 store.capture(capture)
-                saved = true
-                draft.committed(capture, savedRevision)
+                saved = draft.committed(capture, savedRevision)
                 text = draft.text
                 generation.invalidate()
                 loading = true
