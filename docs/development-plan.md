@@ -129,3 +129,5 @@ The desktop app now has a standalone quick-capture launch mode in 1C. The shared
 The first iOS native share slice adds an App Group queue and startup and foreground import into Room. See the iOS handoff section in [architecture](architecture.md) for the supported input, startup-only import, signing requirements, and outstanding device and durability checks. It does not complete all Phase 1D acceptance criteria.
 
 The handoff queue has a macOS host test for concurrent publishers and repeated submission of the same envelopes. Removing its file lock made that test fail. This exercises concurrent callers in one process; separate app/extension processes, device interruption, and power-loss behavior still need verification.
+
+The iOS share extension offers Cancel after a read or storage failure. Cancel abandons the unsaved request; Retry keeps the original envelope identity after a storage failure. The action is hidden while a retry is in progress and changes to Done only after successful publication.

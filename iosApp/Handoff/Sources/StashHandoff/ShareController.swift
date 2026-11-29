@@ -40,6 +40,7 @@ final class ShareController: UIViewController {
 
     private func readSharedContent() {
         retry.isHidden = true
+        done.isHidden = true
         status.text = "Reading shared content…"
         let providers = providers?() ?? (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         let supported = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.text.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
@@ -63,6 +64,8 @@ final class ShareController: UIViewController {
             guard values.allSatisfy({ $0 != nil }) else {
                 self.status.text = "Could not read shared content. Please retry."
                 self.retry.isHidden = false
+                self.done.setTitle("Cancel", for: .normal)
+                self.done.isHidden = false
                 return
             }
             let text = values.compactMap { $0 }.joined(separator: "\n")
@@ -85,19 +88,27 @@ final class ShareController: UIViewController {
         guard let folder = sharedFolder() else {
             status.text = "Shared storage is unavailable. Please retry."
             retry.isHidden = false
+            done.setTitle("Cancel", for: .normal)
+            done.isHidden = false
             return
         }
-        retry.isHidden = true; status.text = "Saving…"
+        retry.isHidden = true; done.isHidden = true; status.text = "Saving…"
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try self.publish(entry, folder)
                 DispatchQueue.main.async {
                     self.saved = true
+                    self.done.setTitle("Done", for: .normal)
                     self.status.text = "Saved to Stash"
                     self.done.isHidden = false
                 }
             } catch {
-                DispatchQueue.main.async { self.status.text = "Could not save. Please retry."; self.retry.isHidden = false }
+                DispatchQueue.main.async {
+                    self.status.text = "Could not save. Please retry."
+                    self.retry.isHidden = false
+                    self.done.setTitle("Cancel", for: .normal)
+                    self.done.isHidden = false
+                }
             }
         }
     }
