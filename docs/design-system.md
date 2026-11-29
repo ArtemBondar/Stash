@@ -11,7 +11,7 @@ Use a Stash palette with Material 3 controls, text styles, and interaction feedb
 ```text
 Compact                                  Wide, from 720 dp of content width
 
-Quick capture                            Quick capture | Inbox         | Item details
+Quick capture                            Library + capture | Inbox     | Item details
 [ Link or text          ]                [ Link or text]| [ Search    ] | Selected item
 [ Save to Inbox ]                        [ Save        ]| Selected row | Full original text
 Save status                              Save status   | Other rows   | independently scrolls
@@ -22,9 +22,9 @@ Newest item
 Older items
 ```
 
-- Compact uses one vertical feed. Wide keeps capture, search results, and the detail pane visible together. The list and detail receive more width than capture as the window grows. Future collection navigation gets its own design pass.
+- Compact uses one vertical feed. Wide keeps capture, search results, and the detail pane visible together. The list and detail receive more width than capture as the window grows. Library navigation provides Inbox, Links, and Notes; the latter two filter the stored capture kind. Compact places the same navigation after quick capture. Collections need a separate design and storage model.
 - Show a clear selected row in wide mode and preserve selection through resizing while the item remains in the current results. Use a short preview in wide rows and full original text in the detail pane. Keep the compact feed readable.
-- Search and capture use persistent field labels. Capture keeps its draft on failure, shows retry guidance without exposing storage exception details, disables duplicate submission during a save, and confirms success only after local persistence. If the draft changes while a save is in progress, keep the new draft without showing a success message beside it. Capture and search continue offline with the same controls and local data.
+- Switching destinations retains the search query and clears the selected detail. Search and capture use persistent field labels. Capture keeps its draft on failure, shows retry guidance without exposing storage exception details, disables duplicate submission during a save, and confirms success only after local persistence. If the draft changes while a save is in progress, keep the new draft without showing a success message beside it. Capture and search continue offline with the same controls and local data.
 - List states cover loading, empty Inbox, no matches, and read failure with Retry. Detail shows guidance before selection. A stale result should never appear as the current detail while the Inbox is loading or unavailable.
 
 ## Shared foundations

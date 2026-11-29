@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +66,7 @@ fun App(store: CaptureStore) {
     var text by remember { mutableStateOf("") }
     val draft = remember { CaptureDraft() }
     var query by remember { mutableStateOf("") }
+    var destination by remember { mutableStateOf(InboxDestination.INBOX) }
     var refreshVersion by remember { mutableStateOf(0) }
     val generation = remember { InboxReadGeneration() }
     var entries by remember { mutableStateOf<List<Capture>>(emptyList()) }
@@ -123,6 +125,10 @@ fun App(store: CaptureStore) {
             loadFailed = false
         }
     }
+    val navigate: (InboxDestination) -> Unit = {
+        if (destination != it) { destination = it; selectedId = null }
+    }
+    val visibleEntries = destination.filter(entries)
     val retry: () -> Unit = {
         generation.invalidate()
         loading = true
@@ -134,14 +140,15 @@ fun App(store: CaptureStore) {
                 if (maxWidth >= WideInboxWidth) {
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+                            DestinationNavigation(destination, navigate)
                             CaptureEditor(text, edit, saving, saved, error, save)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            inboxContent(query, search, entries, loading, loadFailed, retry, selectedId) { selectedId = it }
+                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, selectedId) { selectedId = it }
                         }
                         Column(Modifier.weight(1.15f).fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             Text("Item details", style = MaterialTheme.typography.titleLarge)
-                            val selected = if (!loading && !loadFailed) entries.find { it.id == selectedId } else null
+                            val selected = if (!loading && !loadFailed) visibleEntries.find { it.id == selectedId } else null
                             if (selected != null) {
                                 key(selected.id) {
                                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -158,10 +165,30 @@ fun App(store: CaptureStore) {
                 } else {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save) } }
-                        inboxContent(query, search, entries, loading, loadFailed, retry)
+                        item { DestinationNavigation(destination, navigate) }
+                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDestination) -> Unit) {
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+        Text("Library", style = MaterialTheme.typography.titleLarge)
+        InboxDestination.entries.forEach { destination ->
+            val isSelected = destination == selected
+            val colors = MaterialTheme.colorScheme
+            Text(
+                destination.label,
+                Modifier.fillMaxWidth().heightIn(min = MinimumTouchTarget).clip(RowShape)
+                    .background(if (isSelected) colors.secondaryContainer else Color.Transparent)
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(destination) })
+                    .padding(ElementSpacing),
+                color = if (isSelected) colors.onSecondaryContainer else colors.onSurface,
+            )
         }
     }
 }
@@ -204,14 +231,14 @@ private fun CaptureEditor(
 }
 
 private fun LazyListScope.inboxContent(
-    query: String, onQueryChange: (String) -> Unit, entries: List<Capture>,
+    destination: InboxDestination, query: String, onQueryChange: (String) -> Unit, entries: List<Capture>,
     loading: Boolean, loadFailed: Boolean, onRetry: () -> Unit,
     selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
 ) {
     item {
         Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-            Text("Inbox", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search Inbox") }, modifier = Modifier.fillMaxWidth())
+            Text(destination.label, style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search ${destination.label}") }, modifier = Modifier.fillMaxWidth())
         }
     }
     when {
@@ -222,7 +249,7 @@ private fun LazyListScope.inboxContent(
                 Button(onClick = onRetry, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Retry") }
             }
         }
-        entries.isEmpty() -> item { Text(if (query.isEmpty()) "Your Inbox is empty." else "No matching items.") }
+        entries.isEmpty() -> item { Text(if (query.isEmpty()) "No items in ${destination.label}." else "No matching items.") }
         else -> items(entries, key = { it.id }) { item ->
             if (onSelect == null) {
                 Text(item.text, Modifier.fillMaxWidth().padding(vertical = ElementSpacing), style = MaterialTheme.typography.bodyLarge)
