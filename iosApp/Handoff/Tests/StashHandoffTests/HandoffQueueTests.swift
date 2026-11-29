@@ -3,6 +3,22 @@ import XCTest
 @testable import StashHandoff
 
 final class HandoffQueueTests: XCTestCase {
+    func testCorruptPublishedEntryDoesNotPermanentlyBlockStageRecovery() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let item = HandoffEnvelope(id: UUID(), text: "recover", createdAt: 7)
+        let suffix = item.id.uuidString.lowercased()
+        let corrupt = Data("incomplete".utf8)
+        try corrupt.write(to: root.appendingPathComponent("item-" + suffix))
+        try JSONEncoder().encode(item).write(to: root.appendingPathComponent(".stage-" + suffix))
+        let queue = HandoffQueue(root: root)
+
+        XCTAssertThrowsError(try queue.pending())
+        let quarantine = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix(".quarantine-") })
+        XCTAssertEqual(try Data(contentsOf: quarantine), corrupt)
+        XCTAssertEqual(try queue.pending(), [item])
+    }
     func testSharedTextNormalizesProviderRepresentations() {
         XCTAssertEqual(sharedText(from: "plain"), "plain")
         XCTAssertEqual(sharedText(from: NSAttributedString(string: "attributed")), "attributed")
