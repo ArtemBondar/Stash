@@ -126,6 +126,8 @@ The desktop app now has a standalone quick-capture launch mode in 1C. The shared
 
 **Next task:** audit the existing screens and components against the design system, starting with the standalone desktop quick-capture window. Sidebar navigation now filters Inbox, Links and Notes by existing stored kind, with the same controls in compact layouts. Continue 1C with web quick-add and collection navigation when its data model is available.
 
+Desktop quick-capture audit (2026-11-29): the code uses the shared light/dark theme, spacing, shortcut guidance and retained-draft error handling. The JVM suite passed, including both quick-capture session tests. Interactive resizing, keyboard and light/dark checks remain open: the desktop inspector could not attach to the Kotlin-launched Java process or a temporary macOS bundle. Revisit with a supported app launcher or another accessible test environment; these results do not establish visual or interaction compliance.
+
 The first iOS native share slice adds an App Group queue and startup and foreground import into Room. See the iOS handoff section in [architecture](architecture.md) for the supported input, startup-only import, signing requirements, and outstanding device and durability checks. It does not complete all Phase 1D acceptance criteria.
 
 The handoff queue has a macOS host test for concurrent publishers and repeated submission of the same envelopes. Removing its file lock made that test fail. This exercises concurrent callers in one process; separate app/extension processes, device interruption, and power-loss behavior still need verification.
