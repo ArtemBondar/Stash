@@ -6,6 +6,8 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class CaptureTest {
     @Test fun preservesInputAndClassifiesConservatively() {
@@ -29,11 +31,11 @@ class CaptureTest {
         assertEquals(first, draft.begin(::make).first)
         draft.edit("edited")
         draft.edit("first")
-        draft.committed(first, revision)
+        assertFalse(draft.committed(first, revision))
         assertEquals("first", draft.text)
         val (second, secondRevision) = draft.begin(::make)
         assertEquals("2", second.id)
-        draft.committed(second, secondRevision)
+        assertTrue(draft.committed(second, secondRevision))
         assertEquals("", draft.text)
     }
 

@@ -38,9 +38,11 @@ class CaptureDraft {
         pending = capture
         return capture to revision
     }
-    fun committed(capture: Capture, savedRevision: Long) {
+    fun committed(capture: Capture, savedRevision: Long): Boolean {
         if (pending == capture) pending = null
-        if (revision == savedRevision) text = ""
+        val unchanged = revision == savedRevision
+        if (unchanged) text = ""
+        return unchanged
     }
 }
 
