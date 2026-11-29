@@ -1,0 +1,72 @@
+#if canImport(UIKit)
+import Foundation
+import UIKit
+import UniformTypeIdentifiers
+import XCTest
+@testable import StashHandoff
+
+final class ShareControllerTests: XCTestCase {
+    @MainActor
+    func testReadFailureCanRetryAndSaveOriginalContent() throws {
+        let controller = ShareController()
+        var attempts = 0
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.text.identifier, visibility: .all) { completion in
+            attempts += 1
+            if attempts == 1 {
+                completion(nil, NSError(domain: "test", code: 1))
+            } else {
+                completion(Data("original https://example.com".utf8), nil)
+            }
+            return nil
+        }
+        controller.providers = { [provider] }
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
+        let saved = expectation(description: "original content saved")
+        controller.publish = { entry, _ in
+            XCTAssertEqual(entry.text, "original https://example.com")
+            saved.fulfill()
+        }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
+        let retry = try XCTUnwrap(stack.arrangedSubviews[1] as? UIButton)
+        let failure = expectation(for: NSPredicate { _, _ in !retry.isHidden }, evaluatedWith: nil)
+        wait(for: [failure], timeout: 5)
+        XCTAssertEqual(status.text, "Could not read shared content. Please retry.")
+        XCTAssertTrue(retry.actions(forTarget: controller, forControlEvent: .touchUpInside)?.contains("retryFailedOperation") == true)
+        controller.retryFailedOperation()
+        wait(for: [saved], timeout: 5)
+        XCTAssertEqual(attempts, 2)
+    }
+
+    @MainActor
+    func testStorageFailureRetryKeepsEnvelopeIdentity() throws {
+        let controller = ShareController()
+        let provider = NSItemProvider(object: "original" as NSString)
+        controller.providers = { [provider] }
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
+        var entries: [HandoffEnvelope] = []
+        let saved = expectation(description: "retry saved")
+        controller.publish = { entry, _ in
+            entries.append(entry)
+            if entries.count == 1 { throw NSError(domain: "test", code: 1) }
+            saved.fulfill()
+        }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let retry = try XCTUnwrap(stack.arrangedSubviews[1] as? UIButton)
+        let failure = expectation(for: NSPredicate { _, _ in !retry.isHidden }, evaluatedWith: nil)
+        wait(for: [failure], timeout: 5)
+        XCTAssertTrue(retry.actions(forTarget: controller, forControlEvent: .touchUpInside)?.contains("retryFailedOperation") == true)
+        controller.retryFailedOperation()
+        wait(for: [saved], timeout: 5)
+        XCTAssertEqual(entries.count, 2)
+        if entries.count == 2 { XCTAssertEqual(entries[0], entries[1]) }
+    }
+}
+#endif

@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 import UniformTypeIdentifiers
 
@@ -7,6 +8,11 @@ final class ShareController: UIViewController {
     private let done = UIButton(type: .system)
     private var entry: HandoffEnvelope?
     private var started = false
+    var providers: (() -> [NSItemProvider])?
+    var sharedFolder: () -> URL? = { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.org.example.stash") }
+    var publish: (HandoffEnvelope, URL) throws -> Void = { entry, folder in
+        try HandoffQueue(root: folder.appendingPathComponent("captures", isDirectory: true)).publish(entry)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -14,7 +20,7 @@ final class ShareController: UIViewController {
         status.text = "Reading shared content…"
         status.numberOfLines = 0
         retry.setTitle("Retry", for: .normal)
-        retry.addTarget(self, action: #selector(save), for: .touchUpInside)
+        retry.addTarget(self, action: #selector(retryFailedOperation), for: .touchUpInside)
         retry.isHidden = true
         done.setTitle("Done", for: .normal)
         done.addTarget(self, action: #selector(finish), for: .touchUpInside)
@@ -28,7 +34,13 @@ final class ShareController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard !started else { return }; started = true
-        let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
+        readSharedContent()
+    }
+
+    private func readSharedContent() {
+        retry.isHidden = true
+        status.text = "Reading shared content…"
+        let providers = providers?() ?? (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         let supported = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.text.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
         guard !supported.isEmpty, supported.count == providers.count else {
             status.text = "This content cannot be saved to Stash."; return
@@ -45,7 +57,11 @@ final class ShareController: UIViewController {
         }
         group.notify(queue: .main) { [weak self] in
             guard let self else { return }
-            guard values.allSatisfy({ $0 != nil }) else { self.status.text = "Could not read shared content."; return }
+            guard values.allSatisfy({ $0 != nil }) else {
+                self.status.text = "Could not read shared content. Please retry."
+                self.retry.isHidden = false
+                return
+            }
             let text = values.compactMap { $0 }.joined(separator: "\n")
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self.status.text = "Shared content is empty."; return }
             self.entry = HandoffEnvelope(id: UUID(), text: text, createdAt: Int64(Date().timeIntervalSince1970 * 1000))
@@ -53,12 +69,21 @@ final class ShareController: UIViewController {
         }
     }
 
-    @objc private func save() {
-        guard let entry, let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.org.example.stash") else { status.text = "Shared storage is unavailable."; return }
+    @objc func retryFailedOperation() {
+        if entry == nil { readSharedContent() } else { save() }
+    }
+
+    private func save() {
+        guard let entry else { return }
+        guard let folder = sharedFolder() else {
+            status.text = "Shared storage is unavailable. Please retry."
+            retry.isHidden = false
+            return
+        }
         retry.isHidden = true; status.text = "Saving…"
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try HandoffQueue(root: folder.appendingPathComponent("captures", isDirectory: true)).publish(entry)
+                try self.publish(entry, folder)
                 DispatchQueue.main.async { self.status.text = "Saved to Stash"; self.done.isHidden = false }
             } catch {
                 DispatchQueue.main.async { self.status.text = "Could not save. Please retry."; self.retry.isHidden = false }
@@ -67,3 +92,5 @@ final class ShareController: UIViewController {
     }
     @objc private func finish() { extensionContext?.completeRequest(returningItems: nil) }
 }
+
+#endif
