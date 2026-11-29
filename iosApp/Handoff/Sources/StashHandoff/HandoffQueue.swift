@@ -1,6 +1,17 @@
 import Darwin
 import Foundation
 
+/// Converts supported item-provider representations without losing their text.
+func sharedText(from value: Any?) -> String? {
+    switch value {
+    case let text as String: return text
+    case let text as NSAttributedString: return text.string
+    case let url as URL: return url.absoluteString
+    case let data as Data: return String(data: data, encoding: .utf8)
+    default: return nil
+    }
+}
+
 /// The identifier and creation time are retained when an entry is imported into Room.
 public struct HandoffEnvelope: Codable, Equatable {
     public let version: Int

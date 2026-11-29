@@ -3,6 +3,15 @@ import XCTest
 @testable import StashHandoff
 
 final class HandoffQueueTests: XCTestCase {
+    func testSharedTextNormalizesProviderRepresentations() {
+        XCTAssertEqual(sharedText(from: "plain"), "plain")
+        XCTAssertEqual(sharedText(from: NSAttributedString(string: "attributed")), "attributed")
+        XCTAssertEqual(sharedText(from: URL(string: "https://example.com")!), "https://example.com")
+        XCTAssertEqual(sharedText(from: Data("hello 🌍".utf8)), "hello 🌍")
+        XCTAssertNil(sharedText(from: Data([0xff])))
+        XCTAssertNil(sharedText(from: nil))
+    }
+
     func testPublishIsIdempotentAndRejectsConflictingContent() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

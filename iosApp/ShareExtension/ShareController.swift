@@ -39,7 +39,7 @@ final class ShareController: UIViewController {
             group.enter()
             let type = provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) ? UTType.text.identifier : UTType.url.identifier
             provider.loadItem(forTypeIdentifier: type, options: nil) { value, error in
-                let text = error == nil ? ((value as? String) ?? (value as? URL)?.absoluteString) : nil
+                let text = error == nil ? sharedText(from: value) : nil
                 DispatchQueue.main.async { values[index] = text; group.leave() }
             }
         }
