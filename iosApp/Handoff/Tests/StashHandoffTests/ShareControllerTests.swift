@@ -7,6 +7,31 @@ import XCTest
 
 final class ShareControllerTests: XCTestCase {
     @MainActor
+    func testUnsupportedContentOffersDismissal() throws {
+        let controller = ShareController()
+        controller.providers = { [] }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        XCTAssertFalse(done.isHidden)
+    }
+
+    @MainActor
+    func testEmptyContentOffersDismissal() throws {
+        let controller = ShareController()
+        controller.providers = { [NSItemProvider(object: "  " as NSString)] }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        let shown = expectation(for: NSPredicate { _, _ in !done.isHidden }, evaluatedWith: nil)
+        wait(for: [shown], timeout: 5)
+    }
+
+    @MainActor
     func testReadFailureCanRetryAndSaveOriginalContent() throws {
         let controller = ShareController()
         var attempts = 0
