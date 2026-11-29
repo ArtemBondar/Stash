@@ -63,3 +63,15 @@ internal fun captureShortcutAction(isEnter: Boolean, isKeyUp: Boolean, hasModifi
     isKeyUp -> CaptureShortcutAction.PASS
     else -> CaptureShortcutAction.CONSUME
 }
+
+// Acknowledgement follows each durable write; replay safely retries an interrupted batch.
+suspend fun importHandoffCaptures(
+    captures: List<Capture>,
+    store: CaptureStore,
+    acknowledge: (String) -> Unit,
+) {
+    for (capture in captures) {
+        store.capture(capture)
+        acknowledge(capture.id)
+    }
+}

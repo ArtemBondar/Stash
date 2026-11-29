@@ -61,7 +61,7 @@ private val RowShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
 @Composable
-fun App(store: CaptureStore) {
+fun App(store: CaptureStore, externalRefresh: Int = 0) {
     var text by remember { mutableStateOf("") }
     val draft = remember { CaptureDraft() }
     var query by remember { mutableStateOf("") }
@@ -75,7 +75,8 @@ fun App(store: CaptureStore) {
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(store, query, refreshVersion) {
+    LaunchedEffect(store, query, refreshVersion, externalRefresh) {
+        generation.invalidate()
         val request = generation.snapshot()
         loading = true
         loadFailed = false

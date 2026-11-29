@@ -5,48 +5,89 @@ private let groupID = "group.org.example.stash"
 
 struct ComposeView: UIViewControllerRepresentable {
     let entries: [HandoffEnvelope]
+    let revision: Int
     let queue: HandoffQueue?
+
+    class Coordinator {
+        let imports = HandoffImports()
+        var submittedRevision: Int?
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIViewController(context: Context) -> some UIViewController {
+        submit(context.coordinator)
+        return ViewControllerKt.ViewController(imports: context.coordinator.imports)
+    }
+    func updateUIViewController(_ uiViewController: UIViewControllerType, context: Context) {
+        submit(context.coordinator)
+    }
+    private func submit(_ coordinator: Coordinator) {
+        guard coordinator.submittedRevision != revision else { return }
+        coordinator.submittedRevision = revision
         let captures = entries.map { SharedCapture(id: $0.id.uuidString.lowercased(), text: $0.text, createdAt: $0.createdAt) }
-        return ViewControllerKt.ViewController(pending: captures) { id in
+        coordinator.imports.submit(entries: captures) { id in
             guard let queue, let entry = entries.first(where: { $0.id.uuidString.lowercased() == id }) else { return }
-            // A failed removal is safe: the database import is idempotent on the next launch.
+            // A failed removal is safe: the database import is idempotent on the next attempt.
             DispatchQueue.global(qos: .utility).async { try? queue.acknowledge(entry) }
         }
     }
-    func updateUIViewController(_ uiViewController: UIViewControllerType, context: Context) {}
 }
 
 struct ContentView: View {
-    @State private var result: Result<[HandoffEnvelope], Error>?
-    @State private var openWithoutImport = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var entries: [HandoffEnvelope] = []
+    @State private var revision = 0
+    @State private var request = 0
+    @State private var opened = false
+    @State private var readFailed = false
     private let queue: HandoffQueue? = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
         .map { HandoffQueue(root: $0.appendingPathComponent("captures", isDirectory: true)) }
+
     var body: some View {
         Group {
-            if openWithoutImport {
-                ComposeView(entries: [], queue: nil).ignoresSafeArea()
-            } else if let queue, let result {
-                switch result {
-                case .success(let entries): ComposeView(entries: entries, queue: queue).ignoresSafeArea()
-                case .failure: importFailure("Could not read shared captures. Reopen Stash to retry.")
+            if opened {
+                VStack(spacing: 0) {
+                    if readFailed { failureMessage }
+                    ComposeView(entries: entries, revision: revision, queue: queue).ignoresSafeArea()
                 }
-            } else if queue == nil {
-                importFailure("Shared capture storage is unavailable.")
+            } else if readFailed {
+                VStack(spacing: 16) {
+                    failureMessage
+                    Button("Open Stash without importing") { opened = true }
+                }.padding()
             } else {
                 ProgressView("Reading shared captures…")
             }
-        }.task {
-            guard let queue else { return }
-            result = await Task.detached { Result { try queue.pending() } }.value
+        }
+        .task { if scenePhase == .active { reload() } }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { reload() }
         }
     }
 
-    private func importFailure(_ message: String) -> some View {
-        VStack(spacing: 16) {
-            Text(message)
-            Button("Open Stash without importing") { openWithoutImport = true }
-        }.padding()
+    private var failureMessage: some View {
+        VStack {
+            Text("Could not read shared captures.")
+            Button("Retry") { reload() }
+        }
+    }
+
+    private func reload() {
+        request += 1
+        let current = request
+        guard let queue else { readFailed = true; return }
+        Task {
+            let result = await Task.detached { Result { try queue.pending() } }.value
+            guard current == request else { return }
+            switch result {
+            case .success(let pending):
+                entries = pending
+                revision += 1
+                readFailed = false
+                opened = true
+            case .failure:
+                readFailed = true
+            }
+        }
     }
 }
 

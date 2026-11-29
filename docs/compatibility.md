@@ -1,5 +1,8 @@
 # Compatibility and CLI evidence
 
+**iOS foreground handoff (2026-11-29):** `./kotlin test -p jvm` and `./kotlin test -p iosSimulatorArm64` passed, including failure/replay coverage; Android and iOS simulator builds passed. In a disposable iPhone 17 Pro simulator, a test envelope placed in the App Group while Stash was backgrounded appeared in the Inbox after returning to the same process; its database row was present and the queue entry removed. This checks an injected envelope, not the share sheet or a physical device. Draft preservation and retry controls remain unverified interactively. Kotlin/Native emitted cache warnings, and Swift reported the iOS 17 `onChange` deprecation.
+
+
 ## Stash design system and wide Inbox — 2026-11-28
 
 On the Pixel 10 emulator, the detail-pane assertion failed on the previous APK and passed on the new build. Selecting a stored item exposed a checked row and its original text in the detail pane. Resizing to compact kept the item visible and returning to wide restored the selection. A search that excluded the item cleared the old detail. The wide screen rendered the specified surface and list-pane colors in both system themes.
