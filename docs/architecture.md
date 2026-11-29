@@ -110,6 +110,8 @@ The desktop application's `--quick-capture` argument opens a small Compose windo
 
 The Inbox and standalone desktop quick-capture window share the same Material color schemes and follow the system appearance. Each entry point provides a themed surface so its background and foreground change together; there is no in-app appearance override yet.
 
+The shared capture editor retains Compose `TextFieldValue` so its shortcut handler can see the input method's composition range. Composing key events are passed through to the input method; only text changes update the capture draft, so selection and composition changes do not count as draft edits. The shortcut decision has a shared unit test; actual input-method behavior still requires platform keyboard verification.
+
 ### iOS share handoff slice
 
 The iOS extension publishes versioned text envelopes into an App Group queue, using a cross-process lock, a staged file, file and directory flushes, and rename before reporting success. The containing app imports pending envelopes into the existing Room item/outbox transaction using the envelope UUID and timestamp. It removes an envelope only after the transaction succeeds; replay is idempotent. Invalid queue files are retained in quarantine, and a read/import error offers access to the app without discarding the queue. File protection permits access after the device's first unlock. This is a local-profile implementation; account-aware routing must be added before authentication.

@@ -47,3 +47,5 @@ Older items
 - Keep tokens semantic and use standard controls where possible. Apply the same foundations to existing screens and components incrementally. Preserve platform-specific behavior and verify the affected capture flow after each change.
 
 The standalone desktop capture window uses the same spacing, text roles, and minimum action height. Its shortcut guidance documents Enter to save, Shift+Enter for a newline, and Escape to close. A failed write keeps the draft and displays retry guidance without exposing storage exception details. Interactive resizing, keyboard, and light/dark appearance still need desktop verification.
+
+The shared capture shortcut passes Enter through to the input method while text composition is active. Ctrl+Enter or Command+Enter submits only after composition ends; normal Enter remains available for multiline input. Verify this with a hardware keyboard and an active input method on each platform.
