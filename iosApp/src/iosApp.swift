@@ -39,6 +39,7 @@ struct ContentView: View {
     @State private var request = 0
     @State private var opened = false
     @State private var readFailed = false
+    @State private var updateRequired = false
     private let queue: HandoffQueue? = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
         .map { HandoffQueue(root: $0.appendingPathComponent("captures", isDirectory: true)) }
 
@@ -66,7 +67,7 @@ struct ContentView: View {
 
     private var failureMessage: some View {
         VStack {
-            Text("Could not read shared captures.")
+            Text(updateRequired ? "Update Stash to import shared captures." : "Could not read shared captures.")
             Button("Retry") { reload() }
         }
     }
@@ -83,8 +84,11 @@ struct ContentView: View {
                 entries = pending
                 revision += 1
                 readFailed = false
+                updateRequired = false
                 opened = true
-            case .failure:
+            case .failure(let error):
+                if case HandoffError.unsupportedVersion = error { updateRequired = true }
+                else { updateRequired = false }
                 readFailed = true
             }
         }
