@@ -45,6 +45,15 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      # Downloaded toolchains and archives only; project and compiler build caches
+      # are deliberately excluded. The download cache also contains xcbeautify.
+      - name: Cache iOS toolchain downloads
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.konan/dependencies
+            ~/Library/Caches/JetBrains/Kotlin/download.cache
+          key: ios-downloads-v1-${{ runner.os }}-${{ runner.arch }}-xcode-26.4-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', '**/module.yaml') }}
       - run: ./kotlin test -m shared -p iosSimulatorArm64
       - run: ./kotlin build -p iosSimulatorArm64
       - name: Package iOS simulator app
