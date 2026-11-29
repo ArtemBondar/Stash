@@ -61,6 +61,9 @@ final class ShareControllerTests: XCTestCase {
         let failure = expectation(for: NSPredicate { _, _ in !retry.isHidden }, evaluatedWith: nil)
         wait(for: [failure], timeout: 5)
         XCTAssertEqual(status.text, "Could not read shared content. Please retry.")
+        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        XCTAssertFalse(done.isHidden)
+        XCTAssertEqual(done.title(for: .normal), "Cancel")
         XCTAssertTrue(retry.actions(forTarget: controller, forControlEvent: .touchUpInside)?.contains("retryFailedOperation") == true)
         controller.retryFailedOperation()
         wait(for: [saved], timeout: 5)
@@ -74,9 +77,13 @@ final class ShareControllerTests: XCTestCase {
         controller.providers = { [provider] }
         controller.sharedFolder = { FileManager.default.temporaryDirectory }
         var entries: [HandoffEnvelope] = []
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = HandoffQueue(root: root)
         let saved = expectation(description: "retry saved")
         controller.publish = { entry, _ in
             entries.append(entry)
+            try queue.publish(entry)
             if entries.count == 1 { throw NSError(domain: "test", code: 1) }
             saved.fulfill()
         }
@@ -87,7 +94,18 @@ final class ShareControllerTests: XCTestCase {
         let retry = try XCTUnwrap(stack.arrangedSubviews[1] as? UIButton)
         let failure = expectation(for: NSPredicate { _, _ in !retry.isHidden }, evaluatedWith: nil)
         wait(for: [failure], timeout: 5)
+        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        XCTAssertFalse(done.isHidden)
+        XCTAssertEqual(done.title(for: .normal), "Close")
+        let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
+        XCTAssertEqual(status.text, "This may have been saved. Retry to confirm, or close.")
+        XCTAssertEqual(try queue.pending(), entries)
         XCTAssertTrue(retry.actions(forTarget: controller, forControlEvent: .touchUpInside)?.contains("retryFailedOperation") == true)
+        controller.sharedFolder = { nil }
+        controller.retryFailedOperation()
+        XCTAssertEqual(done.title(for: .normal), "Close")
+        XCTAssertEqual(status.text, "This may have been saved. Retry to confirm, or close.")
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
         controller.retryFailedOperation()
         wait(for: [saved], timeout: 5)
         XCTAssertEqual(entries.count, 2)
