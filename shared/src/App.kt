@@ -80,6 +80,34 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
     var favoriteError by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val duplicateGeneration = remember { InboxReadGeneration() }
+    var duplicateStatus by remember { mutableStateOf<String?>(null) }
+    var duplicateChecking by remember { mutableStateOf(false) }
+    val clearDuplicateCheck: () -> Unit = {
+        duplicateGeneration.invalidate()
+        duplicateStatus = null
+        duplicateChecking = false
+    }
+    LaunchedEffect(store, externalRefresh) { clearDuplicateCheck() }
+    val checkDuplicate: () -> Unit = check@{
+        if (text.isBlank() || duplicateChecking || saving) return@check
+        val input = text
+        val request = duplicateGeneration.snapshot()
+        duplicateChecking = true
+        duplicateStatus = null
+        scope.launch {
+            try {
+                val found = hasExactDuplicate(store, input)
+                duplicateGeneration.applyIfCurrent(request) {
+                    duplicateStatus = if (found) "An exact match already exists. You can still save." else "No exact match found."
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                duplicateGeneration.applyIfCurrent(request) { duplicateStatus = "Could not check for duplicates. Please try again." }
+            } finally {
+                if (duplicateGeneration.isCurrent(request)) duplicateChecking = false
+            }
+        }
+    }
     LaunchedEffect(store, query, refreshVersion, externalRefresh) {
         generation.invalidate()
         val request = generation.snapshot()
@@ -105,6 +133,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
             error = e.message
             return@save
         }
+        clearDuplicateCheck()
         saving = true
         saved = false
         error = null
@@ -120,7 +149,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
             finally { saving = false }
         }
     }
-    val edit: (String) -> Unit = { draft.edit(it); text = draft.text; saved = false }
+    val edit: (String) -> Unit = { clearDuplicateCheck(); draft.edit(it); text = draft.text; saved = false }
     val search: (String) -> Unit = {
         if (it != query) {
             query = it
@@ -161,7 +190,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             DestinationNavigation(destination, navigate)
-                            CaptureEditor(text, edit, saving, saved, error, save)
+                            CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, selectedId) { selectedId = it }
@@ -184,7 +213,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save) } }
+                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
                         item { DestinationNavigation(destination, navigate) }
                         inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite)
                     }
@@ -216,7 +245,7 @@ private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDe
 @Composable
 private fun CaptureEditor(
     text: String, onTextChange: (String) -> Unit, saving: Boolean, saved: Boolean,
-    error: String?, onSave: () -> Unit,
+    error: String?, onSave: () -> Unit, duplicateChecking: Boolean, duplicateStatus: String?, onCheckDuplicate: () -> Unit,
 ) {
     var fieldValue by remember { mutableStateOf(TextFieldValue(text)) }
     var shortcutArmed by remember { mutableStateOf(false) }
@@ -246,6 +275,10 @@ private fun CaptureEditor(
     )
     Text("Use Ctrl+Enter or Command+Enter to save", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(enabled = !saving, onClick = onSave, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text(if (saving) "Saving…" else "Save to Inbox") }
+    Button(enabled = text.isNotBlank() && !duplicateChecking && !saving, onClick = onCheckDuplicate, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
+        Text(if (duplicateChecking) "Checking…" else "Check for duplicates")
+    }
+    duplicateStatus?.let { Text(it) }
     if (saved) Text("Saved locally")
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }

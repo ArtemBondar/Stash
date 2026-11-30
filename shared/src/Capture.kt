@@ -49,6 +49,9 @@ interface CaptureStore {
     suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String)
 }
 
+internal suspend fun hasExactDuplicate(store: CaptureStore, text: String): Boolean =
+    store.items(text).any { it.text == text }
+
 // Remembers an uncertain write so a retry uses the original ID and timestamp.
 class CaptureDraft {
     var text: String = ""
