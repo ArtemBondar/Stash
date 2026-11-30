@@ -1,9 +1,8 @@
 product:
   type: kmp/lib
-  platforms: [jvm, android, iosArm64, iosSimulatorArm64]
+  platforms: [jvm, android, iosArm64, iosSimulatorArm64, wasmJs]
 dependencies:
   - androidx.room3:room3-runtime:3.0.3
-  - androidx.sqlite:sqlite-bundled:2.7.1
   - $compose.runtime
   - $compose.foundation
   - $compose.material3
@@ -34,3 +33,12 @@ settings@iosSimulatorArm64:
     ksp:
       processorOptions:
         room.schemaLocation: ./schemas@iosSimulatorArm64
+
+dependencies@jvm:
+  - androidx.sqlite:sqlite-bundled:2.7.1
+dependencies@android:
+  - androidx.sqlite:sqlite-bundled:2.7.1
+dependencies@iosArm64:
+  - androidx.sqlite:sqlite-bundled:2.7.1
+dependencies@iosSimulatorArm64:
+  - androidx.sqlite:sqlite-bundled:2.7.1

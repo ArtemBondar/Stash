@@ -14,9 +14,17 @@ enum class InboxDestination(val label: String, private val kind: CaptureKind?) {
 data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE)
 
 class CaptureConflict : IllegalStateException("This capture ID already belongs to different content. Copy your text and try again.")
+class CaptureDurabilityUnavailable : IllegalStateException()
+
+fun browserCaptureFailure(name: String, message: String): Exception = when (name) {
+    "CaptureConflict" -> CaptureConflict()
+    "CaptureDurabilityUnavailable" -> CaptureDurabilityUnavailable()
+    else -> IllegalStateException(message)
+}
 
 fun captureFailureMessage(error: Exception): String = when (error) {
     is CaptureConflict -> "This capture could not be saved. Copy your text and start a new capture."
+    is CaptureDurabilityUnavailable -> "This browser cannot safely save captures. Copy your text and use a supported browser."
     else -> "Could not save. Please try again."
 }
 
