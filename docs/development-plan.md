@@ -47,6 +47,14 @@ Phase 0 completion requires actual builds/tests on the selected stack, not docum
 
 ## Phase 1 — useful offline capture
 
+### Design before building screens
+
+Define Stash’s visual direction and a small design system before implementing new screens or redesigning existing ones. Start with the Inbox and quick capture. Sketch their compact and wide layouts and define the empty, offline, saving, success, and error states. Keep capture immediately available and show success only after the item is saved locally.
+
+Evaluate [Google Material 3](https://developer.android.com/develop/ui/compose/designsystems/material3) as the starting reference for themes and components. Compare it with a small Stash-specific system that follows [Apple’s Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/foundations) on Apple platforms. Record the chosen direction and where platform conventions differ.
+
+Use the [Stash design system](design-system.md) as the acceptance criteria for each UI slice. Review every existing screen and UI component against it. Update shared components first, then align existing screens and platform-specific entry points in small slices. Verify capture, keyboard and touch interaction, resizing, and light/dark appearance where affected.
+
 | Slice | Write these failing tests first | Smallest deliverable / acceptance |
 | --- | --- | --- |
 | **1A — buildable foundation** | A shared behavior test runs on configured targets; platform launch smoke checks are repeatable. | Selected wrapper/configuration, small module layout, Android and iOS shells, desktop and web entry points, exact build/run/test commands and CI skeleton. No speculative feature modules. |
@@ -56,6 +64,8 @@ Phase 0 completion requires actual builds/tests on the selected stack, not docum
 | **1E — organize and export** | Collections/tags/state changes survive restart; deleting a collection preserves its items; duplicate suggestion never drops content; trash/restore; JSON/Markdown export preserves original text and offline changes. | Optional detailed capture (collection, tags, note), favorites/read-later/archive/trash, filter/sort, user-controlled duplicate suggestions, export. Foundation milestone complete. |
 
 Do not let UI breadth postpone 1D's capture proof. Bring a blocker back to phase 0 immediately. Initial technical probes are not release-quality share integrations; 1D hardens them with the shared contracts.
+
+iOS Share Extension failure handling: unsupported or empty content offers Done, which cancels the unsaved request; successful handoffs complete only after publication. Read and storage failures retain Retry.
 
 ## Phase 2 — synchronized accounts
 
@@ -112,6 +122,14 @@ After each reported success, terminate the relevant process and reopen storage. 
 | Synchronized self-hosted accounts, ownership, conflicts, outbox/cursors/tombstones and recovery | 2A–2D, 4A |
 | Reader/snapshots/security, exports/imports, later integrations/content and P2 work | 1E, 3A–3D, 4A–4D |
 
-The desktop app now has a standalone quick-capture launch mode in 1C.
+The desktop app now has a standalone quick-capture launch mode in 1C. The shared Inbox and inline capture use the Stash light and dark palette. Wide Inbox windows show a detail pane for the selected capture.
 
-**Next task:** add the wide Inbox item detail pane in 1C. Sidebar navigation, theme coverage, and web quick-add also remain in 1C.
+**Next task:** audit the existing screens and components against the design system, starting with the standalone desktop quick-capture window. Sidebar navigation now filters Inbox, Links and Notes by existing stored kind, with the same controls in compact layouts. Continue 1C with web quick-add and collection navigation when its data model is available.
+
+Desktop quick-capture audit (2026-11-29): the code uses the shared light/dark theme, spacing, shortcut guidance and retained-draft error handling. The JVM suite passed, including both quick-capture session tests. On macOS, accessibility automation verified initial input focus, Shift+Enter inserting a newline, Escape closing the window, and Enter saving one capture and one outbox entry in a disposable profile. At 320 × 240 points the editor, wrapped shortcut guidance and save action remained visible. The window updated between light and dark system appearances; the original system setting was restored. These checks do not cover other desktop platforms, active IME composition, or a real storage failure.
+
+The first iOS native share slice adds an App Group queue and startup and foreground import into Room. See the iOS handoff section in [architecture](architecture.md) for the supported input, startup-only import, signing requirements, and outstanding device and durability checks. It does not complete all Phase 1D acceptance criteria.
+
+The handoff queue has a macOS host test for concurrent publishers and repeated submission of the same envelopes. Removing its file lock made that test fail. This exercises concurrent callers in one process; separate app/extension processes, device interruption, and power-loss behavior still need verification.
+
+The iOS share extension offers Cancel after a read failure or unavailable storage before publication. After a publication error, it warns that the capture may have been saved and offers Close or Retry; retry keeps the original envelope identity. The action is hidden while a retry is in progress and changes to Done only after successful publication.

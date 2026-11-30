@@ -1,10 +1,13 @@
 package org.example.stash
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -12,19 +15,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -32,6 +43,9 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -42,29 +56,38 @@ import kotlin.uuid.Uuid
 
 private val WideInboxWidth = 720.dp
 private val ContentPadding = 16.dp
+private val ElementSpacing = 8.dp
+private val MinimumTouchTarget = 48.dp
+private val RowShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
 @Composable
-fun App(store: CaptureStore) {
+fun App(store: CaptureStore, externalRefresh: Int = 0) {
     var text by remember { mutableStateOf("") }
     val draft = remember { CaptureDraft() }
     var query by remember { mutableStateOf("") }
+    var destination by remember { mutableStateOf(InboxDestination.INBOX) }
     var refreshVersion by remember { mutableStateOf(0) }
     val generation = remember { InboxReadGeneration() }
     var entries by remember { mutableStateOf<List<Capture>>(emptyList()) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(store, query, refreshVersion) {
+    LaunchedEffect(store, query, refreshVersion, externalRefresh) {
+        generation.invalidate()
         val request = generation.snapshot()
         loading = true
         loadFailed = false
         try {
             val result = store.items(query)
-            generation.applyIfCurrent(request) { entries = result }
+            generation.applyIfCurrent(request) {
+                entries = result
+                if (selectedId != null && result.none { it.id == selectedId }) selectedId = null
+            }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (generation.isCurrent(request)) loadFailed = true
         } finally {
@@ -85,13 +108,12 @@ fun App(store: CaptureStore) {
         scope.launch {
             try {
                 store.capture(capture)
-                saved = true
-                draft.committed(capture, savedRevision)
+                saved = draft.committed(capture, savedRevision)
                 text = draft.text
                 generation.invalidate()
                 loading = true
                 refreshVersion++
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = "Could not save: ${e.message}" }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = captureFailureMessage(e) }
             finally { saving = false }
         }
     }
@@ -104,28 +126,70 @@ fun App(store: CaptureStore) {
             loadFailed = false
         }
     }
+    val navigate: (InboxDestination) -> Unit = {
+        if (destination != it) { destination = it; selectedId = null }
+    }
+    val visibleEntries = destination.filter(entries)
     val retry: () -> Unit = {
         generation.invalidate()
         loading = true
         refreshVersion++
     }
-    MaterialTheme {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            if (maxWidth >= WideInboxWidth) {
-                Row(Modifier.fillMaxSize()) {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(ContentPadding)) {
-                        CaptureEditor(text, edit, saving, saved, error, save)
+    StashTheme {
+        Surface(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                if (maxWidth >= WideInboxWidth) {
+                    Row(Modifier.fillMaxSize()) {
+                        Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+                            DestinationNavigation(destination, navigate)
+                            CaptureEditor(text, edit, saving, saved, error, save)
+                        }
+                        LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, selectedId) { selectedId = it }
+                        }
+                        Column(Modifier.weight(1.15f).fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+                            Text("Item details", style = MaterialTheme.typography.titleLarge)
+                            val selected = if (!loading && !loadFailed) visibleEntries.find { it.id == selectedId } else null
+                            if (selected != null) {
+                                key(selected.id) {
+                                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                                        SelectionContainer {
+                                            Text(selected.text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge)
+                                        }
+                                    }
+                                }
+                            } else if (!loading && !loadFailed) {
+                                Text("Select an item to view its details.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
-                    LazyColumn(Modifier.weight(1f).fillMaxSize().padding(ContentPadding)) {
-                        inboxContent(query, search, entries, loading, loadFailed, retry)
+                } else {
+                    LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save) } }
+                        item { DestinationNavigation(destination, navigate) }
+                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry)
                     }
-                }
-            } else {
-                LazyColumn(Modifier.fillMaxSize().padding(ContentPadding)) {
-                    item { CaptureEditor(text, edit, saving, saved, error, save) }
-                    inboxContent(query, search, entries, loading, loadFailed, retry)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDestination) -> Unit) {
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+        Text("Library", style = MaterialTheme.typography.titleLarge)
+        InboxDestination.entries.forEach { destination ->
+            val isSelected = destination == selected
+            val colors = MaterialTheme.colorScheme
+            Text(
+                destination.label,
+                Modifier.fillMaxWidth().heightIn(min = MinimumTouchTarget).clip(RowShape)
+                    .background(if (isSelected) colors.secondaryContainer else Color.Transparent)
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(destination) })
+                    .padding(ElementSpacing),
+                color = if (isSelected) colors.onSecondaryContainer else colors.onSurface,
+            )
         }
     }
 }
@@ -135,40 +199,77 @@ private fun CaptureEditor(
     text: String, onTextChange: (String) -> Unit, saving: Boolean, saved: Boolean,
     error: String?, onSave: () -> Unit,
 ) {
-    Text("Quick capture", style = MaterialTheme.typography.headlineMedium)
+    var fieldValue by remember { mutableStateOf(TextFieldValue(text)) }
+    var shortcutArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(text) {
+        if (fieldValue.text != text) fieldValue = TextFieldValue(text)
+    }
+    Text("Quick capture", style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
-        value = text,
-        onValueChange = onTextChange,
+        value = fieldValue,
+        onValueChange = { value ->
+            fieldValue = value
+            if (value.text != text) onTextChange(value.text)
+        },
         label = { Text("Link or text") },
         maxLines = 5,
         modifier = Modifier.fillMaxWidth().onPreviewKeyEvent {
-            if (it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed)) {
-                if (it.type == KeyEventType.KeyUp) onSave()
-                true
-            } else false
+            val isEnter = it.key == Key.Enter
+            val isKeyUp = it.type == KeyEventType.KeyUp
+            val action = captureShortcutAction(isEnter, isKeyUp, it.isCtrlPressed || it.isMetaPressed, fieldValue.composition != null, shortcutArmed)
+            if (isEnter) shortcutArmed = !isKeyUp && action == CaptureShortcutAction.CONSUME
+            when (action) {
+                CaptureShortcutAction.PASS -> false
+                CaptureShortcutAction.CONSUME -> true
+                CaptureShortcutAction.SUBMIT -> { onSave(); true }
+            }
         },
     )
-    Text("Use Ctrl+Enter or Command+Enter to save", style = MaterialTheme.typography.bodySmall)
-    Button(enabled = !saving, onClick = onSave) { Text(if (saving) "Saving…" else "Save to Inbox") }
+    Text("Use Ctrl+Enter or Command+Enter to save", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Button(enabled = !saving, onClick = onSave, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text(if (saving) "Saving…" else "Save to Inbox") }
     if (saved) Text("Saved locally")
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
 private fun LazyListScope.inboxContent(
-    query: String, onQueryChange: (String) -> Unit, entries: List<Capture>,
+    destination: InboxDestination, query: String, onQueryChange: (String) -> Unit, entries: List<Capture>,
     loading: Boolean, loadFailed: Boolean, onRetry: () -> Unit,
+    selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
 ) {
     item {
-        Text("Inbox", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search Inbox") }, modifier = Modifier.fillMaxWidth())
+        Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+            Text(destination.label, style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search ${destination.label}") }, modifier = Modifier.fillMaxWidth())
+        }
     }
     when {
         loading -> item { Text("Loading Inbox…") }
         loadFailed -> item {
-            Text("Could not load Inbox.")
-            Button(onClick = onRetry) { Text("Retry") }
+            Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+                Text("Could not load Inbox.")
+                Button(onClick = onRetry, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Retry") }
+            }
         }
-        entries.isEmpty() -> item { Text(if (query.isEmpty()) "Your Inbox is empty." else "No matching items.") }
-        else -> items(entries, key = { it.id }) { item -> Text(item.text, Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
+        entries.isEmpty() -> item { Text(if (query.isEmpty()) "No items in ${destination.label}." else "No matching items.") }
+        else -> items(entries, key = { it.id }) { item ->
+            if (onSelect == null) {
+                Text(item.text, Modifier.fillMaxWidth().padding(vertical = ElementSpacing), style = MaterialTheme.typography.bodyLarge)
+            } else {
+                val selected = item.id == selectedId
+                val colors = MaterialTheme.colorScheme
+                Text(
+                    text = item.text,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = MinimumTouchTarget)
+                        .clip(RowShape)
+                        .background(if (selected) colors.secondaryContainer else Color.Transparent)
+                        .selectable(selected = selected, role = Role.Button, onClick = { onSelect(item.id) })
+                        .padding(horizontal = ElementSpacing, vertical = ElementSpacing),
+                    color = if (selected) colors.onSecondaryContainer else colors.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

@@ -4,9 +4,21 @@ const val LOCAL_PROFILE = "local"
 
 enum class CaptureKind { LINK, NOTE }
 
+enum class InboxDestination(val label: String, private val kind: CaptureKind?) {
+    INBOX("Inbox", null), LINKS("Links", CaptureKind.LINK), NOTES("Notes", CaptureKind.NOTE);
+
+    fun filter(items: List<Capture>): List<Capture> =
+        if (kind == null) items else items.filter { it.kind == kind }
+}
+
 data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE)
 
 class CaptureConflict : IllegalStateException("This capture ID already belongs to different content. Copy your text and try again.")
+
+fun captureFailureMessage(error: Exception): String = when (error) {
+    is CaptureConflict -> "This capture could not be saved. Copy your text and start a new capture."
+    else -> "Could not save. Please try again."
+}
 
 fun classifyCapture(text: String): CaptureKind {
     require(text.isNotBlank()) { "Enter some text to save." }
@@ -33,9 +45,11 @@ class CaptureDraft {
         pending = capture
         return capture to revision
     }
-    fun committed(capture: Capture, savedRevision: Long) {
+    fun committed(capture: Capture, savedRevision: Long): Boolean {
         if (pending == capture) pending = null
-        if (revision == savedRevision) text = ""
+        val unchanged = revision == savedRevision
+        if (unchanged) text = ""
+        return unchanged
     }
 }
 
@@ -46,4 +60,25 @@ class InboxReadGeneration {
     fun snapshot(): Int = current
     fun isCurrent(snapshot: Int): Boolean = snapshot == current
     fun applyIfCurrent(snapshot: Int, update: () -> Unit) { if (isCurrent(snapshot)) update() }
+}
+
+internal enum class CaptureShortcutAction { PASS, CONSUME, SUBMIT }
+
+internal fun captureShortcutAction(isEnter: Boolean, isKeyUp: Boolean, hasModifier: Boolean, isComposing: Boolean, isArmed: Boolean): CaptureShortcutAction = when {
+    !isEnter || !hasModifier || isComposing -> CaptureShortcutAction.PASS
+    isKeyUp && isArmed -> CaptureShortcutAction.SUBMIT
+    isKeyUp -> CaptureShortcutAction.PASS
+    else -> CaptureShortcutAction.CONSUME
+}
+
+// Acknowledgement follows each durable write; replay safely retries an interrupted batch.
+suspend fun importHandoffCaptures(
+    captures: List<Capture>,
+    store: CaptureStore,
+    acknowledge: (String) -> Unit,
+) {
+    for (capture in captures) {
+        store.capture(capture)
+        acknowledge(capture.id)
+    }
 }

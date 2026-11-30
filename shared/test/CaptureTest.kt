@@ -6,6 +6,8 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class CaptureTest {
     @Test fun preservesInputAndClassifiesConservatively() {
@@ -29,11 +31,11 @@ class CaptureTest {
         assertEquals(first, draft.begin(::make).first)
         draft.edit("edited")
         draft.edit("first")
-        draft.committed(first, revision)
+        assertFalse(draft.committed(first, revision))
         assertEquals("first", draft.text)
         val (second, secondRevision) = draft.begin(::make)
         assertEquals("2", second.id)
-        draft.committed(second, secondRevision)
+        assertTrue(draft.committed(second, secondRevision))
         assertEquals("", draft.text)
     }
 
@@ -58,5 +60,37 @@ class CaptureTest {
         oldResult.complete("old")
         oldRead.join()
         assertEquals("new", displayed)
+    }
+}
+
+class CaptureFeedbackTest {
+    @Test fun failureGuidanceDoesNotExposeStorageDetails() {
+        val error = IllegalStateException("private/path and captured content")
+        assertEquals("Could not save. Please try again.", captureFailureMessage(error))
+        assertEquals("This capture could not be saved. Copy your text and start a new capture.", captureFailureMessage(CaptureConflict()))
+    }
+}
+
+class CaptureShortcutTest {
+    @Test fun shortcutDoesNotSubmitDuringTextComposition() {
+        assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(true, true, true, true, true))
+        assertEquals(CaptureShortcutAction.SUBMIT, captureShortcutAction(true, true, true, false, true))
+        assertEquals(CaptureShortcutAction.CONSUME, captureShortcutAction(true, false, true, false, false))
+        assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(true, true, false, false, true))
+        assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(false, true, true, false, true))
+        // A key-up that ended composition must not submit without a matching shortcut key-down.
+        assertEquals(CaptureShortcutAction.PASS, captureShortcutAction(true, true, true, false, false))
+    }
+}
+
+class InboxDestinationTest {
+    @Test fun destinationsFilterSearchResultsByStoredKind() {
+        val link = Capture("link", "https://example.com", CaptureKind.LINK, 2)
+        val note = Capture("note", "See https://example.com", CaptureKind.NOTE, 1)
+        val searchResults = listOf(link, note)
+        assertEquals(searchResults, InboxDestination.INBOX.filter(searchResults))
+        assertEquals(listOf(link), InboxDestination.LINKS.filter(searchResults))
+        assertEquals(listOf(note), InboxDestination.NOTES.filter(searchResults))
+        assertEquals(emptyList(), InboxDestination.LINKS.filter(listOf(note)))
     }
 }

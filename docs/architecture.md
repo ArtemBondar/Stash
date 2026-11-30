@@ -51,6 +51,8 @@ Use a native iOS App Group queue of versioned immutable capture envelopes as the
 
 The initial web slice uses the shared Compose capture UI and draft contract with a direct IndexedDB adapter. It commits item and outbox stores together and resolves only on transaction completion; duplicate IDs with identical content are idempotent and conflicting content fails. This avoids shipping the still-unresolved Room worker asset pipeline. The application shell is cached by a versioned service worker, and a user-initiated persistence request and JSON export expose browser storage limits. The browser adapter is local-only and its outbox has no sync implementation.
 
+An unsupported envelope version remains in the queue, including an unfinished staged entry. The host prompts for an update and permits opening the library without importing; queue processing resumes when a compatible version is installed. This can temporarily block other shared captures, but avoids silently hiding data that a newer version may understand.
+
 Web storage has eviction, quota, private-mode and user-deletion limits. Request persistent storage when appropriate, communicate denial, retain failed input and provide export. An offline-first web app also needs an application-shell cache/service worker; IndexedDB alone cannot reopen the app without network. See [browser storage limits](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) and [IndexedDB transaction semantics](https://www.w3.org/TR/IndexedDB/).
 
 ## 4. Sync is an explicit protocol
@@ -102,8 +104,24 @@ The native Inbox reads the fixed local partition in chronological order and filt
 
 ### Adaptive Inbox and inline capture
 
-The shared screen stacks capture, search, and results in one scrolling list below 720 dp of available width. At wider sizes, capture and Inbox scroll independently side by side. Draft and query state stay above the layout switch. The Compose-only Android activity handles size changes directly so resizing does not discard that state. The inline editor uses a modified Enter shortcut and leaves ordinary Enter available for multiline input. Capture still saves locally before showing confirmation.
+The shared Inbox and inline capture follow the [Stash design system](design-system.md). Material 3 controls use Stash’s colors and follow the system light or dark preference.
+
+The shared screen stacks capture, search, and results in one scrolling list below 720 dp of available width. At wider sizes, capture, Inbox previews, and a detail pane scroll independently side by side. The detail pane shows the full original capture from the current local results. Draft, query, and selected capture ID stay above the layout switch. A successful search clears the selection if the selected item is outside the results. Pending and failed reads hide the details until the current results are available. The Compose-only Android activity handles size changes directly so resizing does not discard that state. The inline editor uses a modified Enter shortcut and leaves ordinary Enter available for multiline input. Capture still saves locally before showing confirmation.
 
 ### Standalone desktop quick capture
 
 The desktop application's `--quick-capture` argument opens a small Compose window with no Inbox view. It uses the same Room database, local profile and capture transaction as the library. The window closes after the save returns successfully and defers cancellation during the write. On failure, it retains the draft and reuses its capture identity when retrying the same text. Tray and global shortcut launchers are part of Phase 1D.
+
+The Inbox and standalone desktop quick-capture window share the same Material color schemes and follow the system appearance. Each entry point provides a themed surface so its background and foreground change together; there is no in-app appearance override yet.
+
+The shared capture editor retains Compose `TextFieldValue` so its shortcut handler can see the input method's composition range. Composing key events are passed through to the input method; only text changes update the capture draft, so selection and composition changes do not count as draft edits. The shortcut decision has a shared unit test; actual input-method behavior still requires platform keyboard verification.
+
+### iOS share handoff slice
+
+The iOS extension publishes versioned text envelopes into an App Group queue, using a cross-process lock, a staged file, file and directory flushes, and rename before reporting success. The containing app imports pending envelopes into the existing Room item/outbox transaction using the envelope UUID and timestamp. It removes an envelope only after the transaction succeeds; replay is idempotent. Invalid queue files are retained in quarantine, and a read/import error offers access to the app without discarding the queue. File protection permits access after the device's first unlock. This is a local-profile implementation; account-aware routing must be added before authentication.
+
+If a staged envelope encounters a corrupt published file with the same ID, recovery quarantines the corrupt file and reports the error. A retry can then recover the intact staged envelope; neither file is silently discarded.
+
+Import runs at startup and whenever the containing app returns to the foreground. The existing controller stays mounted, serializes queue snapshots, and refreshes the current Inbox query after committed imports, preserving the draft and navigation state. Failed reads and writes keep their queue entries and offer retry; replay uses the same IDs. The extension accepts text and URL providers, including attributed text and UTF-8 data, joining separate attachments with newlines; files and other types are rejected. The sample bundle and App Group identifiers require a matching developer team and entitlements for a physical device. File and directory `fsync` plus simulator tests are not proof of power-loss durability or locked-device behavior; physical-device signing, locked-device behavior, real I/O fault injection, concurrent process interruption, and capture latency remain unverified.
+
+The iOS Share Extension retries provider reads after transient failures and retries storage using the same envelope after it has been created. Its controller is compiled by the handoff Swift package as well as the extension so simulator tests can exercise retry behavior without a host app; successful handoff still requires a durable queue write.

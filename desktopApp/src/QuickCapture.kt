@@ -1,11 +1,14 @@
 package org.example.stash
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,7 +70,7 @@ internal class QuickCaptureSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = "Could not save: ${e.message}"
+            error = captureFailureMessage(e)
             false
         } finally {
             saving = false
@@ -83,33 +86,36 @@ internal fun QuickCapture(session: QuickCaptureSession, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val save = { scope.launch(start = CoroutineStart.UNDISPATCHED) { if (session.save()) close() }; Unit }
     LaunchedEffect(session.saving) { if (!session.saving) focus.requestFocus() }
-    MaterialTheme {
-        Column(Modifier.fillMaxSize().padding(16.dp).onPreviewKeyEvent { event ->
-            when {
-                event.key == Key.Escape && value.composition == null -> {
-                    if (event.type == KeyEventType.KeyDown && session.canClose) close()
-                    true
+    StashTheme {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(16.dp).onPreviewKeyEvent { event ->
+                when {
+                    event.key == Key.Escape && value.composition == null -> {
+                        if (event.type == KeyEventType.KeyDown && session.canClose) close()
+                        true
+                    }
+                    event.key == Key.Enter && event.type == KeyEventType.KeyUp && enterPressed -> {
+                        enterPressed = false
+                        true
+                    }
+                    event.key == Key.Enter && event.type == KeyEventType.KeyDown && !event.isShiftPressed && value.composition == null -> {
+                        if (!enterPressed) { enterPressed = true; save() }
+                        true
+                    }
+                    else -> false
                 }
-                event.key == Key.Enter && event.type == KeyEventType.KeyUp && enterPressed -> {
-                    enterPressed = false
-                    true
-                }
-                event.key == Key.Enter && event.type == KeyEventType.KeyDown && !event.isShiftPressed && value.composition == null -> {
-                    if (!enterPressed) { enterPressed = true; save() }
-                    true
-                }
-                else -> false
+            }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it; session.edit(it.text) },
+                    label = { Text("Link or text") },
+                    readOnly = session.saving,
+                    modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus),
+                )
+                Text("Enter to save · Shift+Enter for a new line · Esc to close", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Button(onClick = save, enabled = !session.saving, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(if (session.saving) "Saving…" else "Save to Inbox") }
             }
-        }) {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it; session.edit(it.text) },
-                label = { Text("Link or text") },
-                readOnly = session.saving,
-                modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus),
-            )
-            session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(onClick = save, enabled = !session.saving) { Text(if (session.saving) "Saving…" else "Save") }
         }
     }
 }

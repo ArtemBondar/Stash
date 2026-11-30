@@ -17,8 +17,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 
-@JsFun("(id, text, kind, createdAt, profile, ok, fail) => globalThis.stashCapture(id, text, kind, createdAt, profile).then(() => ok(), e => fail(String(e)))")
-private external fun save(id: String, text: String, kind: String, createdAt: Double, profile: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(id, text, kind, createdAt, profile, ok, fail) => globalThis.stashCapture(id, text, kind, createdAt, profile).then(() => ok(), e => fail(String(e), e && e.name === 'CaptureConflict'))")
+private external fun save(id: String, text: String, kind: String, createdAt: Double, profile: String, ok: () -> Unit, fail: (String, Boolean) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashItems().then(ok, e => fail(String(e)))")
 private external fun read(ok: (String) -> Unit, fail: (String) -> Unit)
 private fun decode(value: String): String = value.chunked(4).map { it.toInt(16).toChar() }.joinToString("")
@@ -26,7 +26,9 @@ private fun decode(value: String): String = value.chunked(4).map { it.toInt(16).
 private class BrowserStore : CaptureStore {
     override suspend fun capture(item: Capture): Unit = suspendCoroutine { continuation ->
         save(item.id, item.text, item.kind.name, item.createdAt.toDouble(), item.profile,
-            { continuation.resume(Unit) }, { continuation.resumeWithException(IllegalStateException(it)) })
+            { continuation.resume(Unit) }, { message, conflict ->
+                continuation.resumeWithException(if (conflict) CaptureConflict() else IllegalStateException(message))
+            })
     }
     override suspend fun items(query: String): List<Capture> {
         val data = suspendCoroutine<String> { continuation ->

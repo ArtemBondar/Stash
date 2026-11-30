@@ -28,18 +28,25 @@ try {
   socket.onmessage = ({data}) => { const msg = JSON.parse(data); if (msg.method === 'Runtime.exceptionThrown') console.error('BROWSER ERROR', JSON.stringify(msg.params.exceptionDetails)); if (msg.id && pending.has(msg.id)) { const [resolve,reject] = pending.get(msg.id); pending.delete(msg.id); msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result); } };
   function send(method, params = {}) { return new Promise((resolve,reject) => { const id = ++next; pending.set(id,[resolve,reject]); socket.send(JSON.stringify({id,method,params})); }); }
   async function evaluate(expression) { const result = await send('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true}); if (result.exceptionDetails) throw new Error(result.exceptionDetails.text); return result.result.value; }
-  await send('Runtime.enable'); await send('Log.enable'); await send('Emulation.setDeviceMetricsOverride', {width:756, height:469, deviceScaleFactor:1, mobile:false}); await send('Page.reload'); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
+  await send('Runtime.enable'); await send('Log.enable'); await send('Emulation.setDeviceMetricsOverride', {width:1000, height:800, deviceScaleFactor:1, mobile:false}); await send('Page.reload'); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
   await until(() => evaluate("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)"), 'service worker activation');
-  await send('Input.dispatchMouseEvent', {type:'mousePressed', x:100, y:170, button:'left', clickCount:1});
-  await send('Input.dispatchMouseEvent', {type:'mouseReleased', x:100, y:170, button:'left', clickCount:1});
+  async function clickControl(predicate) {
+    const node = (await send('Accessibility.getFullAXTree')).nodes.find(predicate);
+    assert.ok(node, 'Expected accessible control');
+    const {model} = await send('DOM.getBoxModel', {backendNodeId: node.backendDOMNodeId});
+    const [left, top, right, , , bottom] = model.border;
+    const x = (left + right) / 2, y = (top + bottom) / 2;
+    await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
+    await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
+  }
+  await clickControl(n => n.role?.value === 'textbox');
   await send('Input.insertText', {text:'Captured via UI'});
-  await send('Input.dispatchMouseEvent', {type:'mousePressed', x:80, y:240, button:'left', clickCount:1});
-  await send('Input.dispatchMouseEvent', {type:'mouseReleased', x:80, y:240, button:'left', clickCount:1});
+  await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Save to Inbox');
   await until(() => evaluate("stashItems().then(s => s.includes('004300610070007400750072006500640020007600690061002000550049'))"), 'UI capture'); 
   assert.equal(await evaluate(`(async () => { await stashCapture('one', 'hello 世界', 'NOTE', 123, 'local'); await stashCapture('one', 'hello 世界', 'NOTE', 123, 'local'); return (await stashItems()).includes('00680065006c006c006f00204e16754c'); })()`), true);
-  assert.equal(await evaluate(`stashCapture('one', 'changed', 'NOTE', 123, 'local').then(() => false, () => true)`), true);
+  assert.equal(await evaluate(`stashCapture('one', 'changed', 'NOTE', 123, 'local').then(() => false, e => e.name === 'CaptureConflict')`), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); await new Promise((resolve,reject) => { const tx = db.transaction('outbox','readwrite'); tx.objectStore('outbox').add({id:'rollback', itemId:'rollback', profile:'local'}); tx.oncomplete=resolve; tx.onabort=reject; }); await stashCapture('rollback','must roll back','NOTE',124,'local').catch(() => {}); return !(await stashItems()).includes('006d00750073007400200072006f006c006c0020006200610063006b'); })()`), true);
   await send('Network.enable'); await send('Network.emulateNetworkConditions',{offline:true, latency:0, downloadThroughput:0, uploadThroughput:0});
   await send('Page.reload');

@@ -40,7 +40,13 @@ globalThis.stashCapture = async (id, text, kind, createdAt, profile) => {
       }
     };
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(conflict ? new Error('This capture ID already belongs to different content.') : tx.error || new Error('Save was aborted.'));
+    tx.onabort = () => {
+      if (conflict) {
+        const error = new Error('This capture ID already belongs to different content.');
+        error.name = 'CaptureConflict';
+        reject(error);
+      } else reject(tx.error || new Error('Save was aborted.'));
+    };
     tx.onerror = () => {};
   });
 };
