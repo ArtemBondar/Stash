@@ -10,6 +10,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CaptureTest {
+    @Test fun openableLinksKeepTheOriginalUrlAndRejectUnsafeOrMixedContent() {
+        fun capture(text: String, kind: CaptureKind = CaptureKind.LINK) = Capture("id", text, kind, 1)
+        assertEquals("https://example.com/a?x=1&y=two", openableUrl(capture("https://example.com/a?x=1&y=two")))
+        assertEquals("HTTP://example.com", openableUrl(capture("HTTP://example.com")))
+        assertEquals(null, openableUrl(capture("javascript:alert(1)")))
+        assertEquals(null, openableUrl(capture("https://example.com extra")))
+        assertEquals(null, openableUrl(capture("https://example.com", CaptureKind.NOTE)))
+        assertEquals(null, openableUrl(capture("")))
+    }
+
     @Test fun duplicateCheckRequiresExactContentAndNeverChangesStoredItems() = runBlocking {
         val stored = mutableListOf(Capture("1", "Hello\n", CaptureKind.NOTE, 1))
         val store = object : CaptureStore {

@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -62,7 +63,7 @@ private val RowShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
 @Composable
-fun App(store: CaptureStore, externalRefresh: Int = 0) {
+fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Boolean)? = null) {
     var text by remember { mutableStateOf("") }
     val draft = remember { CaptureDraft() }
     var query by remember { mutableStateOf("") }
@@ -193,7 +194,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
                             CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, selectedId) { selectedId = it }
+                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, openLink, selectedId) { selectedId = it }
                         }
                         Column(Modifier.weight(1.15f).fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             Text("Item details", style = MaterialTheme.typography.titleLarge)
@@ -215,7 +216,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
                         item { DestinationNavigation(destination, navigate) }
-                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite)
+                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, openLink)
                     }
                 }
             }
@@ -287,7 +288,7 @@ private fun LazyListScope.inboxContent(
     destination: InboxDestination, query: String, onQueryChange: (String) -> Unit, entries: List<Capture>,
     loading: Boolean, loadFailed: Boolean, onRetry: () -> Unit,
     sort: InboxSort, onToggleSort: () -> Unit, favoriteSaving: Boolean, favoriteError: Boolean, onFavorite: (Capture) -> Unit,
-    selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
+    openLink: ((String) -> Boolean)?, selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
 ) {
     item {
         Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
@@ -329,7 +330,21 @@ private fun LazyListScope.inboxContent(
                 Button(enabled = !favoriteSaving, onClick = { onFavorite(item) }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
                     Text(if (item.favorite) "Remove from favorites" else "Add to favorites")
                 }
+                openableUrl(item)?.let { url -> OpenLinkButton(url, openLink) }
             }
         }
     }
+}
+
+@Composable
+private fun OpenLinkButton(url: String, openLink: ((String) -> Boolean)?) {
+    val uriHandler = LocalUriHandler.current
+    var failed by remember(url) { mutableStateOf(false) }
+    Button(onClick = {
+        failed = false
+        try {
+            if (openLink != null) failed = !openLink(url) else uriHandler.openUri(url)
+        } catch (e: Exception) { failed = true }
+    }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Open link") }
+    if (failed) Text("Could not open link. Please try again.", color = MaterialTheme.colorScheme.error)
 }

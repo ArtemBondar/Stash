@@ -37,9 +37,13 @@ fun captureFailureMessage(error: Exception): String = when (error) {
     else -> "Could not save. Please try again."
 }
 
+private val standaloneUrl = Regex("(?i)^https?://[^\\s/]+(?:/[^\\s]*)?$")
+
+internal fun openableUrl(item: Capture): String? =
+    item.text.takeIf { item.kind == CaptureKind.LINK && standaloneUrl.matches(it) }
+
 fun classifyCapture(text: String): CaptureKind {
     require(text.isNotBlank()) { "Enter some text to save." }
-    val standaloneUrl = Regex("(?i)^https?://[^\\s/]+(?:/[^\\s]*)?$")
     return if (standaloneUrl.matches(text)) CaptureKind.LINK else CaptureKind.NOTE
 }
 

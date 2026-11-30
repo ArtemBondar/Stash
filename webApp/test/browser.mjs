@@ -6,6 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 
+const openLinkOnly = process.argv.includes('--open-link-only');
 const dir = path.resolve('build/tasks/_webApp_buildWasmJsAppWasmJsDebug');
 const profile = await mkdtemp(path.join(tmpdir(), 'stash-web-test-'));
 const types = {'.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.wasm':'application/wasm', '.css':'text/css'};
@@ -64,6 +65,18 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
+  if (openLinkOnly) {
+    await evaluate(`stashCapture('link', 'https://example.invalid/a?x=1', 'LINK', 9999999999999, 'local')`);
+    await send('Page.navigate', {url});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Open link'), 'open link control');
+    await evaluate(`window.open = () => { throw new Error('blocked'); };`);
+    await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Open link');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Could not open link. Please try again.'), 'link failure guidance');
+    await evaluate(`globalThis.openedLink = null; window.open = (url, target, features) => { globalThis.openedLink = {url, target, features}; return null; };`);
+    await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Open link');
+    await until(() => evaluate(`globalThis.openedLink?.url === 'https://example.invalid/a?x=1' && globalThis.openedLink.target === '_blank' && globalThis.openedLink.features === 'noopener,noreferrer'`), 'original URL opened');
+    console.log('PASS: saved link opens the original URL');
+  } else {
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'migrated inbox item');
   await clickControl(n => n.role?.value === 'textbox');
   await send('Input.insertText', {text:'Captured via UI'});
@@ -121,5 +134,6 @@ try {
   assert.equal(await evaluate("stashItems().then(s => s.includes('006f00660066006c0069006e006500200063006100700074007500720065') && s.includes('004300610070007400750072006500640020007600690061002000550049'))"), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const item = tx.objectStore('items').get('one'); tx.oncomplete = () => resolve(item.result.favorite === true); tx.onabort = reject; }); })()`), true);
   console.log('PASS: UI capture, favorite persistence, atomic rollback, retries, offline capture and browser restart without server');
+  }
   }
 } finally { if (socket) socket.close(); await stopChrome(); server.close(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100}); }
