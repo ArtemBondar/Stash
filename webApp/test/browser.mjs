@@ -10,14 +10,15 @@ const dir = path.resolve('build/tasks/_webApp_buildWasmJsAppWasmJsDebug');
 const profile = await mkdtemp(path.join(tmpdir(), 'stash-web-test-'));
 const types = {'.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.wasm':'application/wasm', '.css':'text/css'};
 const server = http.createServer(async (req, res) => {
+  if (req.url === '/seed') { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>Seed</title>'); return; }
   try { const file = path.join(dir, decodeURIComponent(new URL(req.url, 'http://localhost').pathname === '/' ? '/index.html' : new URL(req.url, 'http://localhost').pathname));
     res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream'); res.end(await readFile(file));
   } catch { res.statusCode = 404; res.end(); }
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}/`;
-function startChrome() {
-  const child = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--use-angle=swiftshader', '--remote-debugging-port=0', `--user-data-dir=${profile}`, url], {stdio:'ignore'});
+function startChrome(initialUrl = url) {
+  const child = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--use-angle=swiftshader', '--remote-debugging-port=0', `--user-data-dir=${profile}`, initialUrl], {stdio:'ignore'});
   const state = {child, error: null, exited: false};
   state.closed = new Promise(resolve => {
     child.on('error', error => { state.error = error; });
@@ -25,7 +26,7 @@ function startChrome() {
   });
   return state;
 }
-let chrome = startChrome();
+let chrome = startChrome(`${url}seed`);
 async function stopChrome() { if (!chrome.exited) chrome.child.kill(); await chrome.closed; }
 async function until(fn, label) {
   const deadline = Date.now() + 30000;
@@ -46,9 +47,12 @@ try {
   socket.onmessage = ({data}) => { const msg = JSON.parse(data); if (msg.method === 'Runtime.exceptionThrown') console.error('BROWSER ERROR', JSON.stringify(msg.params.exceptionDetails)); if (msg.id && pending.has(msg.id)) { const [resolve,reject] = pending.get(msg.id); pending.delete(msg.id); msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result); } };
   function send(method, params = {}) { return new Promise((resolve,reject) => { const id = ++next; pending.set(id,[resolve,reject]); socket.send(JSON.stringify({id,method,params})); }); }
   async function evaluate(expression) { const result = await send('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true}); if (result.exceptionDetails) throw new Error(result.exceptionDetails.text); return result.result.value; }
-  await send('Runtime.enable'); await send('Log.enable'); await send('Emulation.setDeviceMetricsOverride', {width:1000, height:800, deviceScaleFactor:1, mobile:false}); await send('Page.reload'); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
+  await send('Runtime.enable'); await send('Log.enable');
+  await evaluate(`new Promise((resolve, reject) => { const request = indexedDB.open('stash', 1); request.onupgradeneeded = () => { const db = request.result; const items = db.createObjectStore('items', {keyPath:'id'}); const outbox = db.createObjectStore('outbox', {keyPath:'id'}); items.add({id:'legacy', text:'legacy item', kind:'NOTE', createdAt:1, profile:'local'}); outbox.add({id:'legacy', itemId:'legacy', profile:'local'}); }; request.onsuccess = () => { request.result.close(); resolve(true); }; request.onerror = () => reject(request.error); })`);
+  await send('Emulation.setDeviceMetricsOverride', {width:1000, height:800, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
+  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 2 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
   await until(() => evaluate("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)"), 'service worker activation');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Offline app ready.'), 'offline status');
   async function clickControl(predicate) {
@@ -60,15 +64,22 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
+  await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'migrated inbox item');
   await clickControl(n => n.role?.value === 'textbox');
   await send('Input.insertText', {text:'Captured via UI'});
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Captured via UI'), 'capture draft');
   await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Save to Inbox');
   await until(() => evaluate("stashItems().then(s => s.includes('004300610070007400750072006500640020007600690061002000550049'))"), 'UI capture');
+  await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Captured via UI'), 'captured inbox item');
+  await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Add to favorites'), 'favorite control');
+  await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Add to favorites');
+  await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const all = tx.objectStore('items').getAll(); tx.oncomplete = () => resolve(all.result.some(i => i.text === 'Captured via UI' && i.favorite)); tx.onabort = reject; }); })()`), 'UI favorite save');
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); const tx = db.transaction('items', 'readwrite', {durability:'strict'}); const strict = tx.durability === 'strict'; tx.abort(); return strict; })()`), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); const original = db.transaction; let aborted = false, requested; db.transaction = (...args) => { requested = args[2]?.durability; return {abort() { aborted = true; }}; }; try { await stashCapture('unsupported', 'keep draft', 'NOTE', 123, 'local'); return false; } catch (e) { return requested === 'strict' && aborted && e.name === 'CaptureDurabilityUnavailable'; } finally { db.transaction = original; } })()`), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); const original = db.transaction; db.transaction = () => { throw new TypeError('unsupported options'); }; try { await stashCapture('unsupported', 'keep draft', 'NOTE', 123, 'local'); return false; } catch (e) { return e.name === 'CaptureDurabilityUnavailable'; } finally { db.transaction = original; } })()`), true);
   assert.equal(await evaluate(`(async () => { await stashCapture('one', 'hello 世界', 'NOTE', 123, 'local'); await stashCapture('one', 'hello 世界', 'NOTE', 123, 'local'); return (await stashItems()).includes('00680065006c006c006f00204e16754c'); })()`), true);
+  assert.equal(await evaluate(`(async () => { await stashSetFavorite('one', true, 'fav-1'); await stashSetFavorite('one', true, 'fav-1'); const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'favoriteMutations']); const item = tx.objectStore('items').get('one'); const changes = tx.objectStore('favoriteMutations').getAll(); tx.oncomplete = () => resolve(item.result.favorite && changes.result.filter(m => m.id === 'fav-1').length === 1 && changes.result.find(m => m.id === 'fav-1').favorite); tx.onabort = reject; }); })()`), true);
+  assert.equal(await evaluate(`stashSetFavorite('one', false, 'fav-1').then(() => false, () => true)`), true);
   assert.equal(await evaluate(`stashCapture('one', 'changed', 'NOTE', 123, 'local').then(() => false, e => e.name === 'CaptureConflict')`), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); await new Promise((resolve,reject) => { const tx = db.transaction('outbox','readwrite'); tx.objectStore('outbox').add({id:'rollback', itemId:'rollback', profile:'local'}); tx.oncomplete=resolve; tx.onabort=reject; }); await stashCapture('rollback','must roll back','NOTE',124,'local').catch(() => {}); return !(await stashItems()).includes('006d00750073007400200072006f006c006c0020006200610063006b'); })()`), true);
   await send('Network.enable'); await send('Network.emulateNetworkConditions',{offline:true, latency:0, downloadThroughput:0, uploadThroughput:0});
@@ -88,5 +99,6 @@ try {
   socket.onmessage = ({data}) => { const msg = JSON.parse(data); if (msg.id && pending.has(msg.id)) { const [resolve,reject] = pending.get(msg.id); pending.delete(msg.id); msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result); } };
   await until(() => evaluate("typeof stashItems === 'function' && !!document.body.querySelector('div')"), 'offline restart');
   assert.equal(await evaluate("stashItems().then(s => s.includes('006f00660066006c0069006e006500200063006100700074007500720065') && s.includes('004300610070007400750072006500640020007600690061002000550049'))"), true);
-  console.log('PASS: UI capture, atomic rollback, retries, offline capture and browser restart without server');
+  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const item = tx.objectStore('items').get('one'); tx.oncomplete = () => resolve(item.result.favorite === true); tx.onabort = reject; }); })()`), true);
+  console.log('PASS: UI capture, favorite persistence, atomic rollback, retries, offline capture and browser restart without server');
 } finally { if (socket) socket.close(); await stopChrome(); server.close(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100}); }

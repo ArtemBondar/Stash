@@ -24,6 +24,8 @@ On Windows use `kotlin.bat` for supported targets. Run the available checks with
 
 See [PRODUCT_SPEC.md](PRODUCT_SPEC.md) for the intended product and [docs/architecture.md](docs/architecture.md) for architectural decisions and limitations.
 
+Use **Add to favorites** or **Remove from favorites** on an item, and select **Favorites** to see saved favorites. Changes are committed locally before the list updates and work offline. Favorite changes are queued locally for a future sync implementation; they do not currently synchronize between devices.
+
 Inbox sorting defaults to newest first; use the sort button to switch to oldest first for the current session. Ties use the capture ID for a consistent order.
 
 Inbox search runs entirely offline over original text, including URLs. It uses case-insensitive literal substring matching; `%` and `_` have no special meaning. It does not normalize accents or rank results. The current implementation loads the local inbox and filters it in Kotlin, which is simple but will need a scalable index for large inboxes.

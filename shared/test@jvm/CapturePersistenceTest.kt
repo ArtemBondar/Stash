@@ -14,7 +14,7 @@ class CapturePersistenceTest {
     @Test fun transactionSurvivesReopenAndRetriesAreIdempotent() = runBlocking {
         val directory = Files.createTempDirectory("stash-capture")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2).build()
         val input = Capture("id", "original https://example.com", CaptureKind.NOTE, 1)
         val first = open()
         RoomCaptureStore(first).capture(input)
@@ -34,7 +34,7 @@ class CapturePersistenceTest {
     @Test fun searchUsesLiteralUnicodeSubstringAndLocalPartitionAfterReopen() = runBlocking {
         val directory = Files.createTempDirectory("stash-search")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2).build()
         val items = listOf(
             Capture("1", "Café 100%_done https://example.org/Path", CaptureKind.NOTE, 1),
             Capture("2", "other", CaptureKind.NOTE, 2),
@@ -55,7 +55,7 @@ class CapturePersistenceTest {
     @Test fun failedOutboxInsertRollsBackItem() = runBlocking {
         val directory = Files.createTempDirectory("stash-rollback")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2).build()
         val initial = open()
         initial.dao().rows()
         initial.close()
@@ -71,6 +71,76 @@ class CapturePersistenceTest {
             database.close()
             directory.toFile().deleteRecursively()
         }
+    }
+
+    @Test fun favoriteSurvivesReopenAndRetryAndKeepsCaptureIdempotent() = runBlocking {
+        val directory = Files.createTempDirectory("stash-favorite")
+        val path = directory.resolve("stash.db").toString()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2).build()
+        val item = Capture("one", "saved", CaptureKind.NOTE, 1)
+        val first = open()
+        val store = RoomCaptureStore(first)
+        store.capture(item)
+        store.setFavorite(item.id, true, "mutation-1")
+        store.setFavorite(item.id, true, "mutation-1")
+        store.capture(item)
+        assertEquals(1, first.dao().favoriteMutations().size)
+        first.close()
+        val reopened = open()
+        try {
+            val reopenedStore = RoomCaptureStore(reopened)
+            assertEquals(true, reopenedStore.items().single().favorite)
+            reopenedStore.setFavorite(item.id, false, "mutation-2")
+            assertEquals(false, reopenedStore.items().single().favorite)
+            assertEquals(listOf(true, false), reopened.dao().favoriteMutations().map { it.favorite })
+            reopenedStore.setFavorite(item.id, true, "mutation-1")
+            assertEquals(false, reopenedStore.items().single().favorite)
+            assertFailsWith<IllegalStateException> { reopenedStore.setFavorite(item.id, false, "mutation-1") }
+            Unit
+        } finally { reopened.close(); directory.toFile().deleteRecursively() }
+    }
+
+    @Test fun migratesVersionOneWithoutLosingItemsOrOutbox() = runBlocking {
+        val directory = Files.createTempDirectory("stash-migration")
+        val path = directory.resolve("stash.db").toString()
+        val connection = BundledSQLiteDriver().open(path)
+        connection.execSQL("CREATE TABLE CaptureRow (id TEXT NOT NULL PRIMARY KEY, text TEXT NOT NULL, kind TEXT NOT NULL, createdAt INTEGER NOT NULL, profile TEXT NOT NULL)")
+        connection.execSQL("CREATE TABLE OutboxEntry (id TEXT NOT NULL PRIMARY KEY, itemId TEXT NOT NULL, profile TEXT NOT NULL)")
+        connection.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+        connection.execSQL("INSERT INTO room_master_table VALUES (42, 'e53a789730a9459a754ae3b010d38e83')")
+        connection.execSQL("INSERT INTO CaptureRow VALUES ('old', 'original', 'NOTE', 1, 'local')")
+        connection.execSQL("INSERT INTO OutboxEntry VALUES ('old', 'old', 'local')")
+        connection.execSQL("PRAGMA user_version = 1")
+        connection.close()
+        val database = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2).build()
+        try {
+            val store = RoomCaptureStore(database)
+            assertEquals(Capture("old", "original", CaptureKind.NOTE, 1), store.items().single())
+            assertEquals(1, database.dao().outboxCount())
+            store.setFavorite("old", true, "migrated")
+            assertEquals(true, store.items().single().favorite)
+        } finally { database.close(); directory.toFile().deleteRecursively() }
+    }
+
+    @Test fun favoriteMutationFailureRollsBackAndCannotChangeAnotherProfile() = runBlocking {
+        val directory = Files.createTempDirectory("stash-favorite-rollback")
+        val path = directory.resolve("stash.db").toString()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2).build()
+        val initial = open()
+        val store = RoomCaptureStore(initial)
+        store.capture(Capture("local", "text", CaptureKind.NOTE, 1))
+        store.capture(Capture("other", "private", CaptureKind.NOTE, 1, "other"))
+        assertFailsWith<IllegalArgumentException> { store.setFavorite("other", true, "bad") }
+        initial.close()
+        val connection = BundledSQLiteDriver().open(path)
+        connection.execSQL("CREATE TRIGGER reject_favorite BEFORE INSERT ON FavoriteMutation BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        connection.close()
+        val database = open()
+        try {
+            assertFailsWith<Exception> { RoomCaptureStore(database).setFavorite("local", true, "failure") }
+            assertEquals(false, RoomCaptureStore(database).items().single().favorite)
+            assertEquals(emptyList(), database.dao().favoriteMutations())
+        } finally { database.close(); directory.toFile().deleteRecursively() }
     }
 
 }

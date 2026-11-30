@@ -129,3 +129,9 @@ The iOS Share Extension retries provider reads after transient failures and retr
 ## Inbox ordering
 
 Inbox sorting is a session-only presentation choice applied after local search and destination filtering. Creation time and capture ID provide a deterministic order across storage adapters; changing the order does not write to storage or the outbox. Persisting preferences is a separate future slice.
+
+## Local favorites
+
+Favorites are local state, committed atomically with an immutable, ordered favorite mutation. Each mutation carries a unique ID, item ID, local profile and absolute boolean value; retries with the same ID and payload are no-ops, while conflicting reuse fails. A capture mutation must be synchronized before its item's favorite mutations, and favorite mutations must be sent in local sequence order. This is a local outbox contract, not a completed server synchronization protocol: acknowledgements, revisions and conflict resolution remain part of the sync phase.
+
+Native database version 2 adds separate favorite and mutation tables without changing original captures or their outbox entries. IndexedDB version 2 adds a sequenced mutation store and puts the favorite state on the item in the same strict-durability transaction. Legacy items default to not favorite. Browser exports include the new store. Both adapters acknowledge only after transaction commit; failed changes leave the previous state intact.
