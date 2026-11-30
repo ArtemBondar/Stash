@@ -1,0 +1,65 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
+package org.example.stash
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.window.ComposeViewport
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.suspendCoroutine
+
+@JsFun("(id, text, kind, createdAt, profile, ok, fail) => globalThis.stashCapture(id, text, kind, createdAt, profile).then(() => ok(), e => fail(String(e)))")
+private external fun save(id: String, text: String, kind: String, createdAt: Double, profile: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(ok, fail) => globalThis.stashItems().then(ok, e => fail(String(e)))")
+private external fun read(ok: (String) -> Unit, fail: (String) -> Unit)
+private fun decode(value: String): String = value.chunked(4).map { it.toInt(16).toChar() }.joinToString("")
+
+private class BrowserStore : CaptureStore {
+    override suspend fun capture(item: Capture): Unit = suspendCoroutine { continuation ->
+        save(item.id, item.text, item.kind.name, item.createdAt.toDouble(), item.profile,
+            { continuation.resume(Unit) }, { continuation.resumeWithException(IllegalStateException(it)) })
+    }
+    override suspend fun items(query: String): List<Capture> {
+        val data = suspendCoroutine<String> { continuation ->
+            read({ continuation.resume(it) }, { continuation.resumeWithException(IllegalStateException(it)) })
+        }
+        if (data.isEmpty()) return emptyList()
+        return data.split("\n").map { row ->
+            val fields = row.split("\t")
+            Capture(decode(fields[0]), decode(fields[1]), CaptureKind.valueOf(fields[2]), fields[3].toLong(), decode(fields[4]))
+        }.filter { it.text.contains(query, ignoreCase = true) }
+    }
+}
+
+@JsFun("(ok, fail) => globalThis.stashOfflineStatus(ok, fail)")
+private external fun offlineStatus(ok: (String) -> Unit, fail: (String) -> Unit)
+@JsFun("(ok, fail) => globalThis.stashPersist(ok, fail)")
+private external fun persist(ok: (String) -> Unit, fail: (String) -> Unit)
+@JsFun("(ok, fail) => globalThis.stashExport().then(() => ok('Export downloaded.'), e => fail(String(e)))")
+private external fun export(ok: (String) -> Unit, fail: (String) -> Unit)
+
+@OptIn(ExperimentalComposeUiApi::class)
+fun main() {
+    val store = BrowserStore()
+    ComposeViewport {
+        var status by remember { mutableStateOf("Browser storage can be cleared or evicted. Export a backup regularly.") }
+        var offline by remember { mutableStateOf("Preparing offline app…") }
+        LaunchedEffect(Unit) { offlineStatus({ offline = it }, { offline = it }) }
+        Column(Modifier.fillMaxSize()) {
+            Row { Button(onClick = { persist({ status = it }, { status = it }) }) { Text("Protect storage") }
+                Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export") } }
+            Text(status, Modifier.padding(horizontal = 16.dp))
+            Text(offline, Modifier.padding(horizontal = 16.dp))
+            App(store)
+        }
+    }
+}

@@ -2,7 +2,7 @@
 
 Stash is an offline-first personal inbox. This first slice saves text or a standalone HTTP(S) link locally, preserving the input exactly. Each save commits the item and a pending synchronization record in one database transaction. Identical deliberate saves are kept; retrying the same capture ID is idempotent. There is no network access or metadata fetch.
 
-The application uses a fixed `local` database partition, not an account. Synchronization, external sharing, web storage and the rest of the product specification are not implemented yet. Room with bundled SQLite stores data in the app's local storage; on desktop it is `~/.stash/stash.db`. Deleting application data deletes the local inbox. The iOS simulator app is not a signed device release.
+The application uses a fixed `local` database partition, not an account. Synchronization, external sharing and the rest of the product specification are not implemented yet. Room with bundled SQLite stores data in the app's local storage; on desktop it is `~/.stash/stash.db`. Deleting application data deletes the local inbox. The iOS simulator app is not a signed device release.
 
 The checked-in launchers pin Kotlin Toolchain 0.14.0. First use may download dependencies. Android needs an Android SDK; iOS needs macOS, Xcode and a simulator. From the project root:
 
@@ -29,3 +29,11 @@ Inbox search runs entirely offline over original text, including URLs. It uses c
 In narrow windows, quick capture and Inbox share one scrolling view. Wider windows show them side by side. Use **Save to Inbox** or press **Ctrl+Enter** (**Command+Enter** on macOS) in the capture editor. Enter on its own can add a line to a note.
 
 The standalone desktop window opens with the editor focused. Paste or type a link or note, use **Shift+Enter** for a new line, and press **Enter** to save locally and close. **Escape** cancels. If a save fails, the window keeps the draft available to retry.
+
+## Web quick capture
+
+Build with `./kotlin build -m webApp`, then serve `build/tasks/_webApp_buildWasmJsAppWasmJsDebug` over HTTPS or localhost (for example, `python3 -m http.server --directory build/tasks/_webApp_buildWasmJsAppWasmJsDebug 8000`). Open the served page while online once and allow its service worker to finish installing before relying on offline reopening. The page saves captures and outbox entries in one IndexedDB transaction and supports the same Inbox search and keyboard shortcut as the native UI.
+
+Browser data belongs to that origin and can be deleted, evicted or unavailable in private browsing. **Protect storage** requests persistent storage and reports the browser's decision; it is not a backup. Use **Export** to download a JSON backup. Import and sync are not implemented. A failed save leaves the draft available to copy or retry. The service worker caches the app shell; hosting changes must update its cache version and asset list together.
+
+After building, `node webApp/test/browser.mjs` runs a headless Chrome integration check. Set `CHROME` to the Chrome executable on other systems. This check covers a UI save, atomic rollback and retry, offline capture, and browser restart with the server stopped. Firefox, Safari, private browsing, quota exhaustion, cross-tab concurrency, interruption during commit, and production deployment remain unverified.

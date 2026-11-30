@@ -1,0 +1,86 @@
+'use strict';
+let databasePromise;
+function openDatabase() {
+  if (databasePromise) return databasePromise;
+  databasePromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open('stash', 1);
+    let blocked = false;
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('items', { keyPath: 'id' });
+      request.result.createObjectStore('outbox', { keyPath: 'id' });
+    };
+    request.onsuccess = () => {
+      if (blocked) { request.result.close(); return; }
+      request.result.onversionchange = () => { request.result.close(); databasePromise = undefined; };
+      resolve(request.result);
+    };
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => { blocked = true; reject(new Error('Close other Stash tabs and retry.')); };
+  }).catch(error => { databasePromise = undefined; throw error; });
+  return databasePromise;
+}
+
+globalThis.stashCapture = async (id, text, kind, createdAt, profile) => {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['items', 'outbox'], 'readwrite');
+    const items = tx.objectStore('items');
+    const request = items.get(id);
+    let conflict = false;
+    request.onsuccess = () => {
+      const previous = request.result;
+      if (previous) {
+        if (previous.text !== text || previous.kind !== kind || previous.createdAt !== createdAt || previous.profile !== profile) {
+          conflict = true;
+          tx.abort();
+        }
+      } else {
+        items.add({ id, text, kind, createdAt, profile });
+        tx.objectStore('outbox').add({ id, itemId: id, profile });
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(conflict ? new Error('This capture ID already belongs to different content.') : tx.error || new Error('Save was aborted.'));
+    tx.onerror = () => {};
+  });
+};
+
+// Encode UTF-16 code units so even unpaired surrogates round-trip unchanged.
+const encode = value => Array.from({length: value.length}, (_, i) => value.charCodeAt(i).toString(16).padStart(4, '0')).join('');
+globalThis.stashItems = async () => {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('items', 'readonly');
+    const request = tx.objectStore('items').getAll();
+    tx.oncomplete = () => resolve(request.result.filter(item => item.profile === 'local')
+      .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
+      .map(item => [encode(item.id), encode(item.text), item.kind, item.createdAt, encode(item.profile)].join('\t')).join('\n'));
+    tx.onabort = () => reject(tx.error || new Error('Read was aborted.'));
+  });
+};
+
+globalThis.stashPersist = (ok, fail) => {
+  if (!navigator.storage || !navigator.storage.persist) { fail('Persistent storage is unavailable in this browser.'); return; }
+  navigator.storage.persist().then(granted => ok(granted ? 'Persistent storage granted.' : 'Persistent storage was not granted; your browser may evict saved items.'), () => fail('Could not request persistent storage.'));
+};
+globalThis.stashExport = async () => {
+  const db = await openDatabase();
+  const tx = db.transaction(['items', 'outbox'], 'readonly');
+  const items = tx.objectStore('items').getAll();
+  const outbox = tx.objectStore('outbox').getAll();
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => {
+      const blob = new Blob([JSON.stringify({version: 1, items: items.result, outbox: outbox.result}, null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a'); link.href = url; link.download = 'stash-export.json'; link.click();
+      URL.revokeObjectURL(url); resolve();
+    };
+    tx.onabort = () => reject(tx.error || new Error('Export was aborted.'));
+  });
+};
+globalThis.stashOfflineStatus = (ok, fail) => {
+  if (!('serviceWorker' in navigator)) { fail('Offline reopening is unavailable in this browser.'); return; }
+  navigator.serviceWorker.register('service-worker.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => ok('Offline app ready.'), () => fail('Offline app could not be cached. Keep this page open or reconnect.'));
+};
