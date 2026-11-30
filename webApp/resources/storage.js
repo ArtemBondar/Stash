@@ -23,7 +23,13 @@ function openDatabase() {
 globalThis.stashCapture = async (id, text, kind, createdAt, profile) => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['items', 'outbox'], 'readwrite');
+    const tx = db.transaction(['items', 'outbox'], 'readwrite', {durability: 'strict'});
+    // Older browsers may ignore the options argument. Do not acknowledge a weaker write.
+    if (tx.durability !== 'strict') {
+      tx.abort();
+      reject(new Error('Strict transaction durability is unavailable in this browser.'));
+      return;
+    }
     const items = tx.objectStore('items');
     const request = items.get(id);
     let conflict = false;

@@ -16,8 +16,26 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}/`;
-let chrome = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--use-angle=swiftshader', '--remote-debugging-port=0', `--user-data-dir=${profile}`, url], {stdio:'ignore'});
-async function until(fn, label) { const deadline = Date.now()+30000; while (Date.now()<deadline) { try { const value = await fn(); if (value) return value; } catch {} await new Promise(r => setTimeout(r, 100)); } throw new Error(`Timed out: ${label}`); }
+function startChrome() {
+  const child = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--use-angle=swiftshader', '--remote-debugging-port=0', `--user-data-dir=${profile}`, url], {stdio:'ignore'});
+  const state = {child, error: null, exited: false};
+  state.closed = new Promise(resolve => {
+    child.on('error', error => { state.error = error; });
+    child.on('close', (code, signal) => { state.exited = true; state.exitReason = state.error?.message || `exit ${code ?? signal}`; resolve(); });
+  });
+  return state;
+}
+let chrome = startChrome();
+async function stopChrome() { if (!chrome.exited) chrome.child.kill(); await chrome.closed; }
+async function until(fn, label) {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (chrome.exited || chrome.error) throw new Error(`Chrome stopped during ${label}: ${chrome.error?.message || chrome.exitReason}`);
+    try { const value = await fn(); if (value) return value; } catch {}
+    await new Promise(r => setTimeout(r, 100));
+  }
+  throw new Error(`Timed out: ${label}`);
+}
 let socket;
 try {
   const port = await until(async () => (await readFile(path.join(profile, 'DevToolsActivePort'),'utf8')).split('\n')[0], 'Chrome startup');
@@ -32,6 +50,7 @@ try {
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
   await until(() => evaluate("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)"), 'service worker activation');
+  await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Offline app ready.'), 'offline status');
   async function clickControl(predicate) {
     const node = (await send('Accessibility.getFullAXTree')).nodes.find(predicate);
     assert.ok(node, 'Expected accessible control');
@@ -44,20 +63,22 @@ try {
   await clickControl(n => n.role?.value === 'textbox');
   await send('Input.insertText', {text:'Captured via UI'});
   await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Save to Inbox');
-  await until(() => evaluate("stashItems().then(s => s.includes('004300610070007400750072006500640020007600690061002000550049'))"), 'UI capture'); 
+  await until(() => evaluate("stashItems().then(s => s.includes('004300610070007400750072006500640020007600690061002000550049'))"), 'UI capture');
+  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); const tx = db.transaction('items', 'readwrite', {durability:'strict'}); const strict = tx.durability === 'strict'; tx.abort(); return strict; })()`), true);
+  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); const original = db.transaction; let aborted = false, requested; db.transaction = (...args) => { requested = args[2]?.durability; return {abort() { aborted = true; }}; }; try { await stashCapture('unsupported', 'keep draft', 'NOTE', 123, 'local'); return false; } catch { return requested === 'strict' && aborted; } finally { db.transaction = original; } })()`), true);
   assert.equal(await evaluate(`(async () => { await stashCapture('one', 'hello 世界', 'NOTE', 123, 'local'); await stashCapture('one', 'hello 世界', 'NOTE', 123, 'local'); return (await stashItems()).includes('00680065006c006c006f00204e16754c'); })()`), true);
   assert.equal(await evaluate(`stashCapture('one', 'changed', 'NOTE', 123, 'local').then(() => false, e => e.name === 'CaptureConflict')`), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); await new Promise((resolve,reject) => { const tx = db.transaction('outbox','readwrite'); tx.objectStore('outbox').add({id:'rollback', itemId:'rollback', profile:'local'}); tx.oncomplete=resolve; tx.onabort=reject; }); await stashCapture('rollback','must roll back','NOTE',124,'local').catch(() => {}); return !(await stashItems()).includes('006d00750073007400200072006f006c006c0020006200610063006b'); })()`), true);
   await send('Network.enable'); await send('Network.emulateNetworkConditions',{offline:true, latency:0, downloadThroughput:0, uploadThroughput:0});
-  await send('Page.reload');
-  await until(() => evaluate("typeof stashItems === 'function' && !!document.body.querySelector('div')"), 'offline app reload');
+  await send('Page.navigate', {url: `${url}?source=offline-test`});
+  await until(() => evaluate("location.search === '?source=offline-test' && typeof stashItems === 'function' && !!document.body.querySelector('div')"), 'offline app reload with query');
   assert.equal(await evaluate("stashItems().then(s => s.includes('00680065006c006c006f00204e16754c'))"), true);
   assert.equal(await evaluate("stashCapture('offline', 'offline capture', 'NOTE', 125, 'local').then(() => stashItems()).then(s => s.includes('006f00660066006c0069006e006500200063006100700074007500720065'))"), true);
   socket.close(); socket = undefined;
-  chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve));
+  await stopChrome();
   await unlink(path.join(profile, 'DevToolsActivePort'));
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-  chrome = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--use-angle=swiftshader', '--remote-debugging-port=0', `--user-data-dir=${profile}`, url], {stdio:'ignore'});
+  chrome = startChrome();
   const restartedPort = await until(async () => (await readFile(path.join(profile, 'DevToolsActivePort'),'utf8')).split('\n')[0], 'Chrome restart');
   const restartedTarget = await until(async () => (await (await fetch(`http://127.0.0.1:${restartedPort}/json`)).json()).find(t => t.type === 'page' && t.url.startsWith(url)), 'restarted page');
   socket = new WebSocket(restartedTarget.webSocketDebuggerUrl);
@@ -66,4 +87,4 @@ try {
   await until(() => evaluate("typeof stashItems === 'function' && !!document.body.querySelector('div')"), 'offline restart');
   assert.equal(await evaluate("stashItems().then(s => s.includes('006f00660066006c0069006e006500200063006100700074007500720065') && s.includes('004300610070007400750072006500640020007600690061002000550049'))"), true);
   console.log('PASS: UI capture, atomic rollback, retries, offline capture and browser restart without server');
-} finally { if (socket) socket.close(); chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); server.close(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100}); }
+} finally { if (socket) socket.close(); await stopChrome(); server.close(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100}); }
