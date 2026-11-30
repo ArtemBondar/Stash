@@ -10,6 +10,21 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CaptureTest {
+    @Test fun duplicateCheckRequiresExactContentAndNeverChangesStoredItems() = runBlocking {
+        val stored = mutableListOf(Capture("1", "Hello\n", CaptureKind.NOTE, 1))
+        val store = object : CaptureStore {
+            override suspend fun items(query: String) = stored.filter { it.text.contains(query, ignoreCase = true) }
+            override suspend fun capture(item: Capture) { stored.add(item) }
+            override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = Unit
+        }
+        assertTrue(hasExactDuplicate(store, "Hello\n"))
+        assertFalse(hasExactDuplicate(store, "hello\n"))
+        assertFalse(hasExactDuplicate(store, "Hello"))
+        assertEquals(1, stored.size)
+        store.capture(Capture("2", "Hello\n", CaptureKind.NOTE, 2))
+        assertEquals(2, stored.size)
+    }
+
     @Test fun preservesInputAndClassifiesConservatively() {
         assertEquals(CaptureKind.LINK, classifyCapture("https://example.com/a"))
         assertEquals(CaptureKind.LINK, classifyCapture("https://stash.example/path"))

@@ -68,9 +68,29 @@ try {
   await clickControl(n => n.role?.value === 'textbox');
   await send('Input.insertText', {text:'Captured via UI'});
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Captured via UI'), 'capture draft');
+  const duplicatesOnly = process.argv.includes('--duplicates-only');
+  async function checkForResult(message) {
+    await until(async () => {
+      const nodes = (await send('Accessibility.getFullAXTree')).nodes;
+      if (nodes.some(n => n.name?.value === message)) return true;
+      const button = nodes.find(n => n.role?.value === 'button' && n.name?.value === 'Check for duplicates');
+      if (button) await clickControl(n => n.backendDOMNodeId === button.backendDOMNodeId);
+      return false;
+    }, message);
+  }
+  if (duplicatesOnly) await checkForResult('No exact match found.');
   await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Save to Inbox');
   await until(() => evaluate("stashItems().then(s => s.includes('004300610070007400750072006500640020007600690061002000550049'))"), 'UI capture');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Captured via UI'), 'captured inbox item');
+  if (duplicatesOnly) {
+    await clickControl(n => n.role?.value === 'textbox');
+    await send('Input.insertText', {text:'Captured via UI'});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Captured via UI'), 'duplicate draft');
+    await checkForResult('An exact match already exists. You can still save.');
+    await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Save to Inbox');
+    await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const all = tx.objectStore('items').getAll(); tx.oncomplete = () => resolve(all.result.filter(i => i.text === 'Captured via UI').length === 2); tx.onabort = reject; }); })()`), 'duplicate capture');
+    console.log('PASS: optional duplicate check and saving an exact duplicate');
+  } else {
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Add to favorites'), 'favorite control');
   await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Add to favorites');
   await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const all = tx.objectStore('items').getAll(); tx.oncomplete = () => resolve(all.result.some(i => i.text === 'Captured via UI' && i.favorite)); tx.onabort = reject; }); })()`), 'UI favorite save');
@@ -101,4 +121,5 @@ try {
   assert.equal(await evaluate("stashItems().then(s => s.includes('006f00660066006c0069006e006500200063006100700074007500720065') && s.includes('004300610070007400750072006500640020007600690061002000550049'))"), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const item = tx.objectStore('items').get('one'); tx.oncomplete = () => resolve(item.result.favorite === true); tx.onabort = reject; }); })()`), true);
   console.log('PASS: UI capture, favorite persistence, atomic rollback, retries, offline capture and browser restart without server');
+  }
 } finally { if (socket) socket.close(); await stopChrome(); server.close(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100}); }
