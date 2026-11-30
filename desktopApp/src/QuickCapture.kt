@@ -112,8 +112,13 @@ internal fun QuickCapture(session: QuickCaptureSession, close: () -> Unit) {
                     readOnly = session.saving,
                     modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus),
                 )
-                Text("Enter to save · Shift+Enter for a new line · Esc to close", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val error = session.error
+                val colors = MaterialTheme.colorScheme
+                Text(
+                    text = error ?: "Enter to save · Shift+Enter for a new line · Esc to close",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (error == null) colors.onSurfaceVariant else colors.error,
+                )
                 Button(onClick = save, enabled = !session.saving, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(if (session.saving) "Saving…" else "Save to Inbox") }
             }
         }
