@@ -11,6 +11,15 @@ enum class InboxDestination(val label: String, private val kind: CaptureKind?) {
         if (kind == null) items else items.filter { it.kind == kind }
 }
 
+enum class InboxSort(val label: String) {
+    NEWEST("Newest first"), OLDEST("Oldest first");
+
+    fun order(items: List<Capture>): List<Capture> {
+        val comparator = compareBy<Capture> { it.createdAt }.thenBy { it.id }
+        return items.sortedWith(if (this == OLDEST) comparator else comparator.reversed())
+    }
+}
+
 data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE)
 
 class CaptureConflict : IllegalStateException("This capture ID already belongs to different content. Copy your text and try again.")
