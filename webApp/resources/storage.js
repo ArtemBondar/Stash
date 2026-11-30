@@ -86,7 +86,18 @@ globalThis.stashExport = async () => {
 };
 globalThis.stashOfflineStatus = (ok, fail) => {
   if (!('serviceWorker' in navigator)) { fail('Offline reopening is unavailable in this browser.'); return; }
+  const success = () => ok('Offline app ready.');
+  const failure = () => fail('Offline app could not be cached. Keep this page open or reconnect.');
   navigator.serviceWorker.register('service-worker.js')
-    .then(() => navigator.serviceWorker.ready)
-    .then(() => ok('Offline app ready.'), () => fail('Offline app could not be cached. Keep this page open or reconnect.'));
+    .then(registration => {
+      if (registration.active) { success(); return; }
+      const worker = registration.installing || registration.waiting;
+      if (!worker) { failure(); return; }
+      const checkState = () => {
+        if (worker.state === 'activated') { worker.removeEventListener('statechange', checkState); success(); }
+        else if (worker.state === 'redundant') { worker.removeEventListener('statechange', checkState); failure(); }
+      };
+      worker.addEventListener('statechange', checkState);
+      checkState();
+    }, failure);
 };

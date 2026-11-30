@@ -36,7 +36,7 @@ Build with `./kotlin build -m webApp`, then serve `build/tasks/_webApp_buildWasm
 
 Browser data belongs to that origin and can be deleted, evicted or unavailable in private browsing. **Protect storage** requests persistent storage and reports the browser's decision; it is not a backup. Use **Export** to download a JSON backup. Import and sync are not implemented. A failed save leaves the draft available to copy or retry. The service worker caches the app shell; hosting changes must update its cache version and asset list together.
 
-After building, `node webApp/test/browser.mjs` runs a headless Chrome integration check. Set `CHROME` to the Chrome executable on other systems. This check covers a UI save, atomic rollback and retry, offline capture, and browser restart with the server stopped. Firefox, Safari, private browsing, quota exhaustion, cross-tab concurrency, interruption during commit, and production deployment remain unverified.
+After building, `node webApp/test/browser.mjs` runs a headless Chrome integration check. Set `CHROME` to the Chrome executable on other systems. This check covers a UI save, atomic rollback and retry, offline capture, and browser restart with the server stopped. `node webApp/test/offline-status.mjs` checks service worker activation and installation failure reporting. Firefox, Safari, private browsing, quota exhaustion, cross-tab concurrency, interruption during commit, and production deployment remain unverified.
 
 ## Pull requests and release candidates
 
