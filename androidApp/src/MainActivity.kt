@@ -9,7 +9,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 class MainActivity : ComponentActivity() {
     private val database by lazy {
         Room.databaseBuilder<StashDatabase>(applicationContext, getDatabasePath("stash.db").absolutePath)
-            .setDriver(BundledSQLiteDriver()).build()
+            .setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2).build()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

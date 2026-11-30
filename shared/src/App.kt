@@ -76,6 +76,8 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
     var loadFailed by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var favoriteSaving by remember { mutableStateOf(false) }
+    var favoriteError by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(store, query, refreshVersion, externalRefresh) {
@@ -130,6 +132,21 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
     val navigate: (InboxDestination) -> Unit = {
         if (destination != it) { destination = it; selectedId = null }
     }
+    val toggleFavorite: (Capture) -> Unit = toggle@{ item ->
+        if (favoriteSaving) return@toggle
+        favoriteSaving = true
+        favoriteError = false
+        scope.launch {
+            try {
+                store.setFavorite(item.id, !item.favorite, Uuid.random().toString())
+                generation.invalidate()
+                loading = true
+                refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                favoriteError = true
+            } finally { favoriteSaving = false }
+        }
+    }
     val visibleEntries = sort.order(destination.filter(entries))
     val toggleSort: () -> Unit = { sort = if (sort == InboxSort.NEWEST) InboxSort.OLDEST else InboxSort.NEWEST }
     val retry: () -> Unit = {
@@ -147,7 +164,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
                             CaptureEditor(text, edit, saving, saved, error, save)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, selectedId) { selectedId = it }
+                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, selectedId) { selectedId = it }
                         }
                         Column(Modifier.weight(1.15f).fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             Text("Item details", style = MaterialTheme.typography.titleLarge)
@@ -169,7 +186,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save) } }
                         item { DestinationNavigation(destination, navigate) }
-                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort)
+                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite)
                     }
                 }
             }
@@ -236,7 +253,7 @@ private fun CaptureEditor(
 private fun LazyListScope.inboxContent(
     destination: InboxDestination, query: String, onQueryChange: (String) -> Unit, entries: List<Capture>,
     loading: Boolean, loadFailed: Boolean, onRetry: () -> Unit,
-    sort: InboxSort, onToggleSort: () -> Unit,
+    sort: InboxSort, onToggleSort: () -> Unit, favoriteSaving: Boolean, favoriteError: Boolean, onFavorite: (Capture) -> Unit,
     selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
 ) {
     item {
@@ -244,6 +261,7 @@ private fun LazyListScope.inboxContent(
             Text(destination.label, style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search ${destination.label}") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = onToggleSort, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Sort: ${sort.label}") }
+            if (favoriteError) Text("Could not update favorite. Please try again.", color = MaterialTheme.colorScheme.error)
         }
     }
     when {
@@ -256,23 +274,28 @@ private fun LazyListScope.inboxContent(
         }
         entries.isEmpty() -> item { Text(if (query.isEmpty()) "No items in ${destination.label}." else "No matching items.") }
         else -> items(entries, key = { it.id }) { item ->
-            if (onSelect == null) {
-                Text(item.text, Modifier.fillMaxWidth().padding(vertical = ElementSpacing), style = MaterialTheme.typography.bodyLarge)
-            } else {
-                val selected = item.id == selectedId
-                val colors = MaterialTheme.colorScheme
-                Text(
-                    text = item.text,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = MinimumTouchTarget)
-                        .clip(RowShape)
-                        .background(if (selected) colors.secondaryContainer else Color.Transparent)
-                        .selectable(selected = selected, role = Role.Button, onClick = { onSelect(item.id) })
-                        .padding(horizontal = ElementSpacing, vertical = ElementSpacing),
-                    color = if (selected) colors.onSecondaryContainer else colors.onSurface,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Column {
+                if (onSelect == null) {
+                    Text(item.text, Modifier.fillMaxWidth().padding(vertical = ElementSpacing), style = MaterialTheme.typography.bodyLarge)
+                } else {
+                    val selected = item.id == selectedId
+                    val colors = MaterialTheme.colorScheme
+                    Text(
+                        text = item.text,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = MinimumTouchTarget)
+                            .clip(RowShape)
+                            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+                            .selectable(selected = selected, role = Role.Button, onClick = { onSelect(item.id) })
+                            .padding(horizontal = ElementSpacing, vertical = ElementSpacing),
+                        color = if (selected) colors.onSecondaryContainer else colors.onSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Button(enabled = !favoriteSaving, onClick = { onFavorite(item) }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
+                    Text(if (item.favorite) "Remove from favorites" else "Add to favorites")
+                }
             }
         }
     }

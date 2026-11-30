@@ -12,6 +12,7 @@ import kotlin.test.assertTrue
 class QuickCaptureSessionTest {
     @Test fun writeFailureWithoutMessageOffersRetryAndRetainsDraft() = runBlocking {
         val store = object : CaptureStore {
+            override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = emptyList<Capture>()
             override suspend fun capture(item: Capture) { throw Exception() }
         }
@@ -27,6 +28,7 @@ class QuickCaptureSessionTest {
         val writes = mutableListOf<Capture>()
         val release = CompletableDeferred<Unit>()
         val store = object : CaptureStore {
+            override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = emptyList<Capture>()
             override suspend fun capture(item: Capture) {
                 writes += item

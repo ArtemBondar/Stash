@@ -19,11 +19,16 @@ import kotlin.coroutines.suspendCoroutine
 
 @JsFun("(id, text, kind, createdAt, profile, ok, fail) => globalThis.stashCapture(id, text, kind, createdAt, profile).then(() => ok(), e => fail(String(e), e && e.name || ''))")
 private external fun save(id: String, text: String, kind: String, createdAt: Double, profile: String, ok: () -> Unit, fail: (String, String) -> Unit)
+@JsFun("(id, favorite, mutationId, ok, fail) => globalThis.stashSetFavorite(id, favorite, mutationId).then(() => ok(), e => fail(String(e)))")
+private external fun setFavorite(id: String, favorite: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashItems().then(ok, e => fail(String(e)))")
 private external fun read(ok: (String) -> Unit, fail: (String) -> Unit)
 private fun decode(value: String): String = value.chunked(4).map { it.toInt(16).toChar() }.joinToString("")
 
 private class BrowserStore : CaptureStore {
+    override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String): Unit = suspendCoroutine { continuation ->
+        setFavorite(itemId, favorite, mutationId, { continuation.resume(Unit) }, { continuation.resumeWithException(IllegalStateException(it)) })
+    }
     override suspend fun capture(item: Capture): Unit = suspendCoroutine { continuation ->
         save(item.id, item.text, item.kind.name, item.createdAt.toDouble(), item.profile,
             { continuation.resume(Unit) }, { message, name ->
@@ -37,7 +42,7 @@ private class BrowserStore : CaptureStore {
         if (data.isEmpty()) return emptyList()
         return data.split("\n").map { row ->
             val fields = row.split("\t")
-            Capture(decode(fields[0]), decode(fields[1]), CaptureKind.valueOf(fields[2]), fields[3].toLong(), decode(fields[4]))
+            Capture(decode(fields[0]), decode(fields[1]), CaptureKind.valueOf(fields[2]), fields[3].toLong(), decode(fields[4]), fields[5] == "1")
         }.filter { it.text.contains(query, ignoreCase = true) }
     }
 }

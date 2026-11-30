@@ -5,6 +5,11 @@ import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Entity
 import androidx.room3.Insert
+import androidx.room3.Index
+import androidx.room3.Upsert
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
 import androidx.room3.RoomDatabase
@@ -20,6 +25,20 @@ data class CaptureRow(@PrimaryKey val id: String, val text: String, val kind: Ca
 @Entity
 data class OutboxEntry(@PrimaryKey val id: String, val itemId: String, val profile: String)
 
+@Entity
+data class FavoriteRow(@PrimaryKey val itemId: String, val favorite: Boolean)
+
+@Entity(indices = [Index(value = ["id"], unique = true)])
+data class FavoriteMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val profile: String, val favorite: Boolean)
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `FavoriteRow` (`itemId` TEXT NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`itemId`))")
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `FavoriteMutation` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `itemId` TEXT NOT NULL, `profile` TEXT NOT NULL, `favorite` INTEGER NOT NULL)")
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_FavoriteMutation_id` ON `FavoriteMutation` (`id`)")
+    }
+}
+
 @Dao
 abstract class CaptureDao {
     @Query("SELECT * FROM CaptureRow WHERE profile = :profile ORDER BY createdAt DESC, id DESC")
@@ -28,8 +47,29 @@ abstract class CaptureDao {
     abstract suspend fun find(id: String): CaptureRow?
     @Query("SELECT COUNT(*) FROM OutboxEntry")
     abstract suspend fun outboxCount(): Int
+    @Query("SELECT * FROM FavoriteRow")
+    abstract suspend fun favorites(): List<FavoriteRow>
+    @Query("SELECT * FROM FavoriteMutation ORDER BY sequence")
+    abstract suspend fun favoriteMutations(): List<FavoriteMutation>
+    @Query("SELECT * FROM FavoriteMutation WHERE id = :id")
+    abstract suspend fun favoriteMutation(id: String): FavoriteMutation?
+    @Upsert abstract suspend fun putFavorite(favorite: FavoriteRow)
+    @Insert abstract suspend fun insertFavoriteMutation(mutation: FavoriteMutation)
     @Insert abstract suspend fun insert(item: CaptureRow)
     @Insert abstract suspend fun insertOutbox(entry: OutboxEntry)
+
+    @Transaction
+    open suspend fun setFavorite(itemId: String, value: Boolean, mutationId: String) {
+        val existingMutation = favoriteMutation(mutationId)
+        if (existingMutation != null) {
+            check(existingMutation.itemId == itemId && existingMutation.profile == LOCAL_PROFILE && existingMutation.favorite == value)
+            return
+        }
+        val item = find(itemId)
+        require(item != null && item.profile == LOCAL_PROFILE) { "Item not found" }
+        putFavorite(FavoriteRow(itemId, value))
+        insertFavoriteMutation(FavoriteMutation(id = mutationId, itemId = itemId, profile = LOCAL_PROFILE, favorite = value))
+    }
 
     @Transaction
     open suspend fun capture(item: CaptureRow) {
@@ -44,13 +84,19 @@ abstract class CaptureDao {
 }
 
 class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
-    override suspend fun items(query: String): List<Capture> = withContext(Dispatchers.Default) { database.dao().rows().filter { it.text.contains(query, ignoreCase = true) }.map { it.toCapture() } }
+    override suspend fun items(query: String): List<Capture> = withContext(Dispatchers.Default) {
+        val dao = database.dao()
+        val favorites = dao.favorites().associate { it.itemId to it.favorite }
+        dao.rows().filter { it.text.contains(query, ignoreCase = true) }
+            .map { it.toCapture().copy(favorite = favorites[it.id] ?: false) }
+    }
+    override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setFavorite(itemId, favorite, mutationId) }
     override suspend fun capture(item: Capture) = withContext(Dispatchers.Default) {
         database.dao().capture(CaptureRow(item.id, item.text, item.kind, item.createdAt, item.profile))
     }
 }
 
-@Database(entities = [CaptureRow::class, OutboxEntry::class], version = 1)
+@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class], version = 2)
 @ConstructedBy(StashDatabaseConstructor::class)
 abstract class StashDatabase : RoomDatabase() { abstract fun dao(): CaptureDao }
 

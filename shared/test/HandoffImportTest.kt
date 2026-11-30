@@ -13,6 +13,7 @@ class HandoffImportTest {
         val acknowledged = mutableListOf<String>()
         var fail = true
         val store = object : CaptureStore {
+            override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = saved.values.toList()
             override suspend fun capture(item: Capture) {
                 if (item == second && fail) throw IllegalStateException()

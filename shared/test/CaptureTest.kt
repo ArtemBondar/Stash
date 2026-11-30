@@ -104,6 +104,7 @@ class InboxDestinationTest {
         assertEquals(listOf(link), InboxDestination.LINKS.filter(searchResults))
         assertEquals(listOf(note), InboxDestination.NOTES.filter(searchResults))
         assertEquals(emptyList(), InboxDestination.LINKS.filter(listOf(note)))
+        assertEquals(listOf(note.copy(favorite = true)), InboxDestination.FAVORITES.filter(listOf(link, note.copy(favorite = true))))
     }
 }
 
