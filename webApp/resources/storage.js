@@ -23,11 +23,18 @@ function openDatabase() {
 globalThis.stashCapture = async (id, text, kind, createdAt, profile) => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['items', 'outbox'], 'readwrite', {durability: 'strict'});
+    const unsupported = () => {
+      const error = new Error('Strict transaction durability is unavailable in this browser.');
+      error.name = 'CaptureDurabilityUnavailable';
+      return error;
+    };
+    let tx;
+    try { tx = db.transaction(['items', 'outbox'], 'readwrite', {durability: 'strict'}); }
+    catch (error) { reject(error instanceof TypeError ? unsupported() : error); return; }
     // Older browsers may ignore the options argument. Do not acknowledge a weaker write.
     if (tx.durability !== 'strict') {
       tx.abort();
-      reject(new Error('Strict transaction durability is unavailable in this browser.'));
+      reject(unsupported());
       return;
     }
     const items = tx.objectStore('items');

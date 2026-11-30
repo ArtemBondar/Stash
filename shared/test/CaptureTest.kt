@@ -39,6 +39,17 @@ class CaptureTest {
         assertEquals("", draft.text)
     }
 
+    @Test fun unsupportedBrowserKeepsDraftAndProvidesActionableGuidance() {
+        val draft = CaptureDraft().apply { edit("Keep this draft") }
+        val (capture, revision) = draft.begin { text, kind -> Capture("id", text, kind, 42) }
+        val failure = browserCaptureFailure("CaptureDurabilityUnavailable", "private storage details")
+        assertEquals("This browser cannot safely save captures. Copy your text and use a supported browser.", captureFailureMessage(failure))
+        assertEquals("Keep this draft", draft.text)
+        assertEquals(capture, draft.begin { _, _ -> error("Retry must reuse capture") }.first)
+        assertTrue(draft.committed(capture, revision))
+        assertEquals("", draft.text)
+    }
+
     @Test fun newerInboxReadWinsWhenOlderReadCompletesLast() = runBlocking {
         val generation = InboxReadGeneration()
         val oldResult = CompletableDeferred<String>()
@@ -68,6 +79,7 @@ class CaptureFeedbackTest {
         val error = IllegalStateException("private/path and captured content")
         assertEquals("Could not save. Please try again.", captureFailureMessage(error))
         assertEquals("This capture could not be saved. Copy your text and start a new capture.", captureFailureMessage(CaptureConflict()))
+        assertEquals("This browser cannot safely save captures. Copy your text and use a supported browser.", captureFailureMessage(CaptureDurabilityUnavailable()))
     }
 }
 
