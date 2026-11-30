@@ -54,6 +54,10 @@ private external fun persist(ok: (String) -> Unit, fail: (String) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashExport().then(() => ok('Export downloaded.'), e => fail(String(e)))")
 private external fun export(ok: (String) -> Unit, fail: (String) -> Unit)
 
+// JavaScript exceptions do not cross the Wasm boundary as Kotlin exceptions.
+@JsFun("(url) => { try { window.open(url, '_blank', 'noopener,noreferrer'); return true; } catch (_) { return false; } }")
+private external fun openLink(url: String): Boolean
+
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     val store = BrowserStore()
@@ -66,7 +70,7 @@ fun main() {
                 Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export") } }
             Text(status, Modifier.padding(horizontal = 16.dp))
             Text(offline, Modifier.padding(horizontal = 16.dp))
-            App(store)
+            App(store, openLink = ::openLink)
         }
     }
 }

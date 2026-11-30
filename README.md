@@ -28,6 +28,8 @@ Use **Add to favorites** or **Remove from favorites** on an item, and select **F
 
 Inbox sorting defaults to newest first; use the sort button to switch to oldest first for the current session. Ties use the capture ID for a consistent order.
 
+Saved standalone HTTP and HTTPS links have an **Open link** action that hands the original URL to your device’s browser. Opening a link can require a network connection; mixed text and notes remain unchanged. On the web, a browser may block the new tab; allow pop-ups for Stash if needed.
+
 Inbox search runs entirely offline over original text, including URLs. It uses case-insensitive literal substring matching; `%` and `_` have no special meaning. It does not normalize accents or rank results. The current implementation loads the local inbox and filters it in Kotlin, which is simple but will need a scalable index for large inboxes.
 
 Use **Check for duplicates** in quick capture to look for an exact, case-sensitive match in local items. The result is advisory and reflects the items at the time of the check; you can still save another copy. Checking is optional and works offline.
