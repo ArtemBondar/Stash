@@ -67,6 +67,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
     val draft = remember { CaptureDraft() }
     var query by remember { mutableStateOf("") }
     var destination by remember { mutableStateOf(InboxDestination.INBOX) }
+    var sort by remember { mutableStateOf(InboxSort.NEWEST) }
     var refreshVersion by remember { mutableStateOf(0) }
     val generation = remember { InboxReadGeneration() }
     var entries by remember { mutableStateOf<List<Capture>>(emptyList()) }
@@ -129,7 +130,8 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
     val navigate: (InboxDestination) -> Unit = {
         if (destination != it) { destination = it; selectedId = null }
     }
-    val visibleEntries = destination.filter(entries)
+    val visibleEntries = sort.order(destination.filter(entries))
+    val toggleSort: () -> Unit = { sort = if (sort == InboxSort.NEWEST) InboxSort.OLDEST else InboxSort.NEWEST }
     val retry: () -> Unit = {
         generation.invalidate()
         loading = true
@@ -145,7 +147,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
                             CaptureEditor(text, edit, saving, saved, error, save)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, selectedId) { selectedId = it }
+                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, selectedId) { selectedId = it }
                         }
                         Column(Modifier.weight(1.15f).fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             Text("Item details", style = MaterialTheme.typography.titleLarge)
@@ -167,7 +169,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0) {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save) } }
                         item { DestinationNavigation(destination, navigate) }
-                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry)
+                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort)
                     }
                 }
             }
@@ -234,12 +236,14 @@ private fun CaptureEditor(
 private fun LazyListScope.inboxContent(
     destination: InboxDestination, query: String, onQueryChange: (String) -> Unit, entries: List<Capture>,
     loading: Boolean, loadFailed: Boolean, onRetry: () -> Unit,
+    sort: InboxSort, onToggleSort: () -> Unit,
     selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
 ) {
     item {
         Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
             Text(destination.label, style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search ${destination.label}") }, modifier = Modifier.fillMaxWidth())
+            Button(onClick = onToggleSort, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Sort: ${sort.label}") }
         }
     }
     when {

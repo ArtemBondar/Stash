@@ -106,3 +106,15 @@ class InboxDestinationTest {
         assertEquals(emptyList(), InboxDestination.LINKS.filter(listOf(note)))
     }
 }
+
+class InboxSortTest {
+    @Test fun sortsByCreationTimeAndIdConsistently() {
+        val older = Capture("a", "older", CaptureKind.NOTE, 1)
+        val first = Capture("a", "same time", CaptureKind.NOTE, 2)
+        val second = Capture("b", "same time", CaptureKind.LINK, 2)
+        val entries = listOf(first, older, second)
+        assertEquals(listOf(second, first, older), InboxSort.NEWEST.order(entries))
+        assertEquals(listOf(older, first, second), InboxSort.OLDEST.order(entries))
+        assertEquals(emptyList(), InboxSort.OLDEST.order(emptyList()))
+    }
+}
