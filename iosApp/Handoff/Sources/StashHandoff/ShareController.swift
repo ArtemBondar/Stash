@@ -9,8 +9,12 @@ final class ShareController: UIViewController {
     private var entry: HandoffEnvelope?
     private var started = false
     private var saved = false
+    private var cancelled = false
     private var publicationUncertain = false
     var providers: (() -> [NSItemProvider])?
+    var loadProvider: (NSItemProvider, String, @escaping (NSSecureCoding?, Error?) -> Void) -> Void = { provider, type, completion in
+        provider.loadItem(forTypeIdentifier: type, options: nil, completionHandler: completion)
+    }
     var sharedFolder: () -> URL? = { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.org.example.stash") }
     var publish: (HandoffEnvelope, URL) throws -> Void = { entry, folder in
         try HandoffQueue(root: folder.appendingPathComponent("captures", isDirectory: true)).publish(entry)
@@ -41,12 +45,14 @@ final class ShareController: UIViewController {
 
     private func readSharedContent() {
         retry.isHidden = true
-        done.isHidden = true
+        done.setTitle("Cancel", for: .normal)
+        done.isHidden = false
         status.text = "Reading shared content…"
         let providers = providers?() ?? (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         let supported = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.text.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
         guard !supported.isEmpty, supported.count == providers.count else {
             status.text = "This content cannot be saved to Stash."
+            done.setTitle("Done", for: .normal)
             done.isHidden = false
             return
         }
@@ -55,13 +61,13 @@ final class ShareController: UIViewController {
         for (index, provider) in supported.enumerated() {
             group.enter()
             let type = provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) ? UTType.text.identifier : UTType.url.identifier
-            provider.loadItem(forTypeIdentifier: type, options: nil) { value, error in
+            loadProvider(provider, type) { value, error in
                 let text = error == nil ? sharedText(from: value) : nil
                 DispatchQueue.main.async { values[index] = text; group.leave() }
             }
         }
         group.notify(queue: .main) { [weak self] in
-            guard let self else { return }
+            guard let self, !self.cancelled else { return }
             guard values.allSatisfy({ $0 != nil }) else {
                 self.status.text = "Could not read shared content. Please retry."
                 self.retry.isHidden = false
@@ -72,6 +78,7 @@ final class ShareController: UIViewController {
             let text = values.compactMap { $0 }.joined(separator: "\n")
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 self.status.text = "Shared content is empty."
+                self.done.setTitle("Done", for: .normal)
                 self.done.isHidden = false
                 return
             }
@@ -122,10 +129,13 @@ final class ShareController: UIViewController {
         done.isHidden = false
     }
 
-    @objc private func finish() {
+    @objc func finish() {
         if saved {
             extensionContext?.completeRequest(returningItems: nil)
         } else {
+            cancelled = true
+            done.isHidden = true
+            status.text = "Cancelled."
             extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
         }
     }

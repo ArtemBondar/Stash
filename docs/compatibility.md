@@ -1,5 +1,7 @@
 # Compatibility and CLI evidence
 
+**iOS share cancellation:** A simulator unit test controls the provider callback and checks that cancelling while reading prevents a late callback from starting publication. It invokes the action directly because the package test runner has no application host; the system share sheet and physical-device interaction remain unverified.
+
 **iOS share retry:** Simulator tests exercise failed provider reads and failed writes followed by retry, including envelope identity preservation. The tests invoke the action directly because the Swift package test runner has no application host; the system share sheet and physical-device interaction remain unverified.
 
 **iOS foreground handoff (2026-11-29):** `./kotlin test -p jvm` and `./kotlin test -p iosSimulatorArm64` passed, including failure/replay coverage; Android and iOS simulator builds passed. In a disposable iPhone 17 Pro simulator, a test envelope placed in the App Group while Stash was backgrounded appeared in the Inbox after returning to the same process; its database row was present and the queue entry removed. This checks an injected envelope, not the share sheet or a physical device. Draft preservation and retry controls remain unverified interactively. Kotlin/Native emitted cache warnings, and Swift reported the iOS 17 `onChange` deprecation.

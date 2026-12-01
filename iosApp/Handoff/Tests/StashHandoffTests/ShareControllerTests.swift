@@ -111,5 +111,34 @@ final class ShareControllerTests: XCTestCase {
         XCTAssertEqual(entries.count, 2)
         if entries.count == 2 { XCTAssertEqual(entries[0], entries[1]) }
     }
+
+    @MainActor
+    func testCancelWhileReadingIgnoresLateProviderCompletion() throws {
+        let controller = ShareController()
+        let provider = NSItemProvider(object: "content" as NSString)
+        controller.providers = { [provider] }
+        var completion: ((NSSecureCoding?, Error?) -> Void)?
+        controller.loadProvider = { _, _, callback in completion = callback }
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
+        var publications = 0
+        controller.publish = { _, _ in publications += 1 }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
+        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        XCTAssertFalse(done.isHidden)
+        XCTAssertEqual(done.title(for: .normal), "Cancel")
+        let callback = try XCTUnwrap(completion)
+        controller.finish()
+        callback("late content" as NSString, nil)
+        let drained = expectation(description: "late callback processed")
+        DispatchQueue.main.async { DispatchQueue.main.async { drained.fulfill() } }
+        wait(for: [drained], timeout: 5)
+        XCTAssertEqual(publications, 0)
+        XCTAssertEqual(status.text, "Cancelled.")
+    }
+
 }
 #endif
