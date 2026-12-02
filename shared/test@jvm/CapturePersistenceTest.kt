@@ -135,6 +135,7 @@ class CapturePersistenceTest {
             assertEquals(1, reopened.dao().collectionDeletions().size)
             assertFailsWith<IllegalArgumentException> { next.setCollection("item", "collection", "after-delete") }
             assertFailsWith<IllegalStateException> { next.deleteCollection("other", "delete") }
+            Unit
         } finally { reopened.close(); directory.toFile().deleteRecursively() }
     }
 
