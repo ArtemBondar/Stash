@@ -11,6 +11,8 @@ final class ShareController: UIViewController {
     private var saved = false
     private var cancelled = false
     private var publicationUncertain = false
+    private var pendingProviders: [NSItemProvider]?
+    private var readValues: [String?] = []
     var providers: (() -> [NSItemProvider])?
     var loadProvider: (NSItemProvider, String, @escaping (NSSecureCoding?, Error?) -> Void) -> Void = { provider, type, completion in
         provider.loadItem(forTypeIdentifier: type, options: nil, completionHandler: completion)
@@ -48,7 +50,7 @@ final class ShareController: UIViewController {
         done.setTitle("Cancel", for: .normal)
         done.isHidden = false
         status.text = "Reading shared content…"
-        let providers = providers?() ?? (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
+        let providers = pendingProviders ?? (providers?() ?? (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] })
         let supported = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.text.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
         guard !supported.isEmpty, supported.count == providers.count else {
             status.text = "This content cannot be saved to Stash."
@@ -56,26 +58,29 @@ final class ShareController: UIViewController {
             done.isHidden = false
             return
         }
+        if pendingProviders == nil {
+            pendingProviders = supported
+            readValues = Array(repeating: nil, count: supported.count)
+        }
         let group = DispatchGroup()
-        var values = Array<String?>(repeating: nil, count: supported.count)
-        for (index, provider) in supported.enumerated() {
+        for (index, provider) in supported.enumerated() where readValues[index] == nil {
             group.enter()
             let type = provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) ? UTType.text.identifier : UTType.url.identifier
-            loadProvider(provider, type) { value, error in
+            loadProvider(provider, type) { [weak self] value, error in
                 let text = error == nil ? sharedText(from: value) : nil
-                DispatchQueue.main.async { values[index] = text; group.leave() }
+                DispatchQueue.main.async { self?.readValues[index] = text; group.leave() }
             }
         }
         group.notify(queue: .main) { [weak self] in
             guard let self, !self.cancelled else { return }
-            guard values.allSatisfy({ $0 != nil }) else {
+            guard self.readValues.allSatisfy({ $0 != nil }) else {
                 self.status.text = "Could not read shared content. Please retry."
                 self.retry.isHidden = false
                 self.done.setTitle("Cancel", for: .normal)
                 self.done.isHidden = false
                 return
             }
-            let text = values.compactMap { $0 }.joined(separator: "\n")
+            let text = self.readValues.compactMap { $0 }.joined(separator: "\n")
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 self.status.text = "Shared content is empty."
                 self.done.setTitle("Done", for: .normal)

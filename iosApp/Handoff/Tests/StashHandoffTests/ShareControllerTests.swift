@@ -7,6 +7,43 @@ import XCTest
 
 final class ShareControllerTests: XCTestCase {
     @MainActor
+    func testRetryReadsOnlyFailedProviderAndPreservesOriginalOrder() throws {
+        let controller = ShareController()
+        let first = NSItemProvider(object: "first" as NSString)
+        let second = NSItemProvider(object: "second" as NSString)
+        controller.providers = { [first, second] }
+        var firstReads = 0
+        var secondReads = 0
+        controller.loadProvider = { provider, _, completion in
+            if provider === first {
+                firstReads += 1
+                completion(firstReads == 1 ? "original" as NSString : "changed" as NSString, nil)
+            } else {
+                secondReads += 1
+                if secondReads == 1 { completion(nil, NSError(domain: "test", code: 1)) }
+                else { completion("link https://example.com" as NSString, nil) }
+            }
+        }
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
+        let saved = expectation(description: "complete original share saved")
+        controller.publish = { entry, _ in
+            XCTAssertEqual(entry.text, "original\nlink https://example.com")
+            saved.fulfill()
+        }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let retry = try XCTUnwrap(stack.arrangedSubviews[1] as? UIButton)
+        let failure = expectation(for: NSPredicate { _, _ in !retry.isHidden }, evaluatedWith: nil)
+        wait(for: [failure], timeout: 5)
+        controller.retryFailedOperation()
+        wait(for: [saved], timeout: 5)
+        XCTAssertEqual(firstReads, 1)
+        XCTAssertEqual(secondReads, 2)
+    }
+
+    @MainActor
     func testUnsupportedContentOffersDismissal() throws {
         let controller = ShareController()
         controller.providers = { [] }
