@@ -7,6 +7,62 @@ import XCTest
 
 final class ShareControllerTests: XCTestCase {
     @MainActor
+    func testTextOnlyExtensionItemIsCaptured() {
+        let controller = ShareController()
+        let item = NSExtensionItem()
+        item.attributedContentText = NSAttributedString(string: "Shared note")
+        controller.inputItems = { [item] }
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
+        let saved = expectation(description: "text saved")
+        controller.publish = { entry, _ in
+            XCTAssertEqual(entry.text, "Shared note")
+            saved.fulfill()
+        }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        wait(for: [saved], timeout: 5)
+    }
+
+    @MainActor
+    func testExtensionItemTextAndAttachmentsPreserveOrder() {
+        let controller = ShareController()
+        let first = NSExtensionItem()
+        first.attributedContentText = NSAttributedString(string: "Comment")
+        first.attachments = [NSItemProvider(object: "https://example.com" as NSString)]
+        let second = NSExtensionItem()
+        second.attributedContentText = NSAttributedString(string: "Second")
+        second.attachments = [NSItemProvider(object: "tail" as NSString)]
+        controller.inputItems = { [first, second] }
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
+        let saved = expectation(description: "ordered content saved")
+        controller.publish = { entry, _ in
+            XCTAssertEqual(entry.text, "Comment\nhttps://example.com\nSecond\ntail")
+            saved.fulfill()
+        }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        wait(for: [saved], timeout: 5)
+    }
+
+    @MainActor
+    func testItemTextWithUnsupportedAttachmentIsNotPublished() throws {
+        let controller = ShareController()
+        let item = NSExtensionItem()
+        item.attributedContentText = NSAttributedString(string: "Comment")
+        item.attachments = [NSItemProvider(item: Data() as NSData, typeIdentifier: UTType.image.identifier)]
+        controller.inputItems = { [item] }
+        controller.publish = { _, _ in XCTFail("A partial share must not be published") }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
+        XCTAssertEqual(status.text, "This content cannot be saved to Stash.")
+    }
+
+    @MainActor
     func testFileURLInMixedShareDoesNotPublishPartialContent() throws {
         let controller = ShareController()
         let text = NSItemProvider(object: "keep this" as NSString)

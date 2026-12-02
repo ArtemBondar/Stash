@@ -11,9 +11,14 @@ final class ShareController: UIViewController {
     private var saved = false
     private var cancelled = false
     private var publicationUncertain = false
-    private var pendingProviders: [NSItemProvider]?
+    private enum SharePart {
+        case text(String)
+        case provider(NSItemProvider)
+    }
+    private var pendingParts: [SharePart]?
     private var readValues: [String?] = []
     var providers: (() -> [NSItemProvider])?
+    var inputItems: (() -> [NSExtensionItem])?
     var loadProvider: (NSItemProvider, String, @escaping (NSSecureCoding?, Error?) -> Void) -> Void = { provider, type, completion in
         provider.loadItem(forTypeIdentifier: type, options: nil, completionHandler: completion)
     }
@@ -50,21 +55,46 @@ final class ShareController: UIViewController {
         done.setTitle("Cancel", for: .normal)
         done.isHidden = false
         status.text = "Reading shared content…"
-        let providers = pendingProviders ?? (providers?() ?? (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] })
-        let supported = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.text.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
-        guard !supported.isEmpty, supported.count == providers.count else {
+        let parts: [SharePart]
+        if let pendingParts {
+            parts = pendingParts
+        } else if let providers {
+            parts = providers().map { .provider($0) }
+        } else {
+            let items = inputItems?() ?? (extensionContext?.inputItems as? [NSExtensionItem] ?? [])
+            parts = items.flatMap { item -> [SharePart] in
+                var itemParts: [SharePart] = []
+                if let text = item.attributedContentText?.string, !text.isEmpty {
+                    itemParts.append(.text(text))
+                }
+                itemParts.append(contentsOf: (item.attachments ?? []).map { .provider($0) })
+                return itemParts
+            }
+        }
+        let supported = parts.allSatisfy { part in
+            switch part {
+            case .text: return true
+            case .provider(let provider):
+                return provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) || provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+            }
+        }
+        guard !parts.isEmpty, supported else {
             status.text = "This content cannot be saved to Stash."
             done.setTitle("Done", for: .normal)
             done.isHidden = false
             return
         }
-        if pendingProviders == nil {
-            pendingProviders = supported
-            readValues = Array(repeating: nil, count: supported.count)
+        if pendingParts == nil {
+            pendingParts = parts
+            readValues = parts.map { part -> String? in
+                if case .text(let text) = part { return text }
+                return nil
+            }
         }
         let group = DispatchGroup()
         var containsFile = false
-        for (index, provider) in supported.enumerated() where readValues[index] == nil {
+        for (index, part) in parts.enumerated() where readValues[index] == nil {
+            guard case .provider(let provider) = part else { continue }
             group.enter()
             let type = provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) ? UTType.text.identifier : UTType.url.identifier
             loadProvider(provider, type) { [weak self] value, error in
