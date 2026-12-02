@@ -27,6 +27,14 @@ private external fun setReadLater(id: String, readLater: Boolean, mutationId: St
 private external fun setArchived(id: String, archived: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, trashed, mutationId, ok, fail) => globalThis.stashSetTrashed(id, trashed, mutationId).then(() => ok(), e => fail(String(e)))")
 private external fun setTrashed(id: String, trashed: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(id, name, ok, fail) => globalThis.stashCreateTag(id, name).then(() => ok(), e => fail(String(e)))")
+private external fun createTag(id: String, name: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(item, tag, present, mutation, ok, fail) => globalThis.stashSetTag(item, tag, present, mutation).then(() => ok(), e => fail(String(e)))")
+private external fun setTag(item: String, tag: String, present: Boolean, mutation: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(ok, fail) => globalThis.stashTags().then(ok, e => fail(String(e)))")
+private external fun readTags(ok: (String) -> Unit, fail: (String) -> Unit)
+@JsFun("(ok, fail) => globalThis.stashItemTags().then(ok, e => fail(String(e)))")
+private external fun readItemTags(ok: (String) -> Unit, fail: (String) -> Unit)
 @JsFun("(id, name, mutation, ok, fail) => globalThis.stashRenameCollection(id, name, mutation).then(() => ok(), e => fail(String(e)))")
 private external fun renameCollection(id: String, name: String, mutation: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, mutation, ok, fail) => globalThis.stashDeleteCollection(id, mutation).then(() => ok(), e => fail(String(e)))")
@@ -42,6 +50,16 @@ private external fun read(ok: (String) -> Unit, fail: (String) -> Unit)
 private fun decode(value: String): String = value.chunked(4).map { it.toInt(16).toChar() }.joinToString("")
 
 private class BrowserStore : CaptureStore {
+    override suspend fun tags(): List<StashTag> {
+        val data = suspendCoroutine<String> { c -> readTags({ c.resume(it) }, { c.resumeWithException(IllegalStateException(it)) }) }
+        return if (data.isEmpty()) emptyList() else data.split("\n").map { row -> row.split("\t").let { StashTag(decode(it[0]), decode(it[1])) } }
+    }
+    override suspend fun itemTags(): List<ItemTag> {
+        val data = suspendCoroutine<String> { c -> readItemTags({ c.resume(it) }, { c.resumeWithException(IllegalStateException(it)) }) }
+        return if (data.isEmpty()) emptyList() else data.split("\n").map { row -> row.split("\t").let { ItemTag(decode(it[0]), decode(it[1])) } }
+    }
+    override suspend fun createTag(id: String, name: String): Unit = suspendCoroutine { c -> createTag(id, name, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) }) }
+    override suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String): Unit = suspendCoroutine { c -> setTag(itemId, tagId, present, mutationId, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) }) }
     override suspend fun collections(): List<StashCollection> {
         val data = suspendCoroutine<String> { c -> readCollections({ c.resume(it) }, { c.resumeWithException(IllegalStateException(it)) }) }
         return if (data.isEmpty()) emptyList() else data.split("\n").map { row -> row.split("\t").let { StashCollection(decode(it[0]), decode(it[1])) } }

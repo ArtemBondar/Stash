@@ -30,6 +30,10 @@ class CaptureTest {
             override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = Unit
             override suspend fun setTrashed(itemId: String, trashed: Boolean, mutationId: String) = Unit
             override suspend fun collections(): List<StashCollection> = emptyList()
+            override suspend fun tags(): List<StashTag> = emptyList()
+            override suspend fun itemTags(): List<ItemTag> = emptyList()
+            override suspend fun createTag(id: String, name: String) = Unit
+            override suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String) = Unit
             override suspend fun renameCollection(id: String, name: String, mutationId: String) = Unit
             override suspend fun deleteCollection(id: String, mutationId: String) = Unit
             override suspend fun createCollection(id: String, name: String) = Unit
