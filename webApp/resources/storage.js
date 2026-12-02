@@ -3,7 +3,7 @@ let databasePromise;
 function openDatabase() {
   if (databasePromise) return databasePromise;
   databasePromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open('stash', 7);
+    const request = indexedDB.open('stash', 8);
     let blocked = false;
     request.onupgradeneeded = event => {
       if (event.oldVersion < 1) {
@@ -35,6 +35,10 @@ function openDatabase() {
         const deletions = request.result.createObjectStore('collectionDeletions', {keyPath: 'sequence', autoIncrement: true});
         deletions.createIndex('id', 'id', {unique: true});
         deletions.createIndex('collectionId', 'collectionId', {unique: true});
+      }
+      if (event.oldVersion < 8) {
+        const renames = request.result.createObjectStore('collectionRenames', {keyPath: 'sequence', autoIncrement: true});
+        renames.createIndex('id', 'id', {unique: true});
       }
     };
     request.onsuccess = () => {
@@ -241,6 +245,37 @@ globalThis.stashCreateCollection = async (id, name) => {
     tx.onerror = () => {};
   });
 };
+globalThis.stashRenameCollection = async (collectionId, name, mutationId) => {
+  if (!name.trim()) throw new Error('Enter a collection name.');
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    let tx;
+    try { tx = db.transaction(['collections', 'collectionDeletions', 'collectionRenames'], 'readwrite', {durability:'strict'}); }
+    catch (error) { reject(error); return; }
+    if (tx.durability !== 'strict') { tx.abort(); reject(new Error('Strict durability unavailable.')); return; }
+    const renames = tx.objectStore('collectionRenames');
+    let failure;
+    const previous = renames.index('id').get(mutationId);
+    previous.onsuccess = () => {
+      if (previous.result) {
+        if (previous.result.collectionId !== collectionId || previous.result.name !== name || previous.result.profile !== 'local') { failure = new Error('Mutation ID conflict.'); tx.abort(); }
+        return;
+      }
+      const collection = tx.objectStore('collections').get(collectionId);
+      collection.onsuccess = () => {
+        if (!collection.result || collection.result.profile !== 'local') { failure = new Error('Collection not found.'); tx.abort(); return; }
+        const deleted = tx.objectStore('collectionDeletions').index('collectionId').get(collectionId);
+        deleted.onsuccess = () => {
+          if (deleted.result) { failure = new Error('Collection not found.'); tx.abort(); return; }
+          renames.add({id:mutationId, collectionId, profile:'local', name});
+        };
+      };
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure || tx.error || new Error('Save was aborted.'));
+    tx.onerror = () => {};
+  });
+};
 globalThis.stashDeleteCollection = async (collectionId, mutationId) => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
@@ -329,10 +364,11 @@ globalThis.stashItems = async () => {
 globalThis.stashCollections = async () => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['collections', 'collectionDeletions'], 'readonly');
+    const tx = db.transaction(['collections', 'collectionDeletions', 'collectionRenames'], 'readonly');
     const request = tx.objectStore('collections').getAll();
     const deletions = tx.objectStore('collectionDeletions').getAll();
-    tx.oncomplete = () => resolve(request.result.filter(c => c.profile === 'local' && !deletions.result.some(d => d.collectionId === c.id)).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(c => [encode(c.id), encode(c.name)].join('\t')).join('\n'));
+    const renames = tx.objectStore('collectionRenames').getAll();
+    tx.oncomplete = () => resolve(request.result.map(c => ({...c, name: renames.result.filter(r => r.collectionId === c.id).at(-1)?.name ?? c.name})).filter(c => c.profile === 'local' && !deletions.result.some(d => d.collectionId === c.id)).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(c => [encode(c.id), encode(c.name)].join('\t')).join('\n'));
     tx.onabort = () => reject(tx.error || new Error('Read was aborted.'));
   });
 };
@@ -342,7 +378,7 @@ globalThis.stashPersist = (ok, fail) => {
 };
 globalThis.stashExport = async () => {
   const db = await openDatabase();
-  const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations', 'archivedMutations', 'trashedMutations', 'collections', 'collectionMutations', 'collectionDeletions'], 'readonly');
+  const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations', 'archivedMutations', 'trashedMutations', 'collections', 'collectionMutations', 'collectionDeletions', 'collectionRenames'], 'readonly');
   const items = tx.objectStore('items').getAll();
   const outbox = tx.objectStore('outbox').getAll();
   const favoriteMutations = tx.objectStore('favoriteMutations').getAll();
@@ -352,9 +388,10 @@ globalThis.stashExport = async () => {
   const collections = tx.objectStore('collections').getAll();
   const collectionMutations = tx.objectStore('collectionMutations').getAll();
   const collectionDeletions = tx.objectStore('collectionDeletions').getAll();
+  const collectionRenames = tx.objectStore('collectionRenames').getAll();
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => {
-      const blob = new Blob([JSON.stringify({version: 7, items: items.result, outbox: outbox.result, favoriteMutations: favoriteMutations.result, readLaterMutations: readLaterMutations.result, archivedMutations: archivedMutations.result, trashedMutations: trashedMutations.result, collections: collections.result, collectionMutations: collectionMutations.result, collectionDeletions: collectionDeletions.result}, null, 2)], {type: 'application/json'});
+      const blob = new Blob([JSON.stringify({version: 8, items: items.result, outbox: outbox.result, favoriteMutations: favoriteMutations.result, readLaterMutations: readLaterMutations.result, archivedMutations: archivedMutations.result, trashedMutations: trashedMutations.result, collections: collections.result, collectionMutations: collectionMutations.result, collectionDeletions: collectionDeletions.result, collectionRenames: collectionRenames.result}, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'stash-export.json'; link.click();
       URL.revokeObjectURL(url); resolve();
