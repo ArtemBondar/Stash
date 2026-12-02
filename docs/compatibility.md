@@ -1,5 +1,7 @@
 # Compatibility and CLI evidence
 
+**iOS multi-attachment retry:** A regression test failed before the fix when a previously read provider returned changed content on retry. The complete Swift handoff suite then passed on the iPhone 17 Pro iOS 26.5 simulator (14 tests). Logs: `/private/tmp/stash-ios-retry-red.log` and `/private/tmp/stash-ios-retry-green.log`. Real third-party providers and physical-device behavior remain unverified.
+
 **iOS share cancellation:** A simulator unit test controls the provider callback and checks that cancelling while reading prevents a late callback from starting publication. It invokes the action directly because the package test runner has no application host; the system share sheet and physical-device interaction remain unverified.
 
 **iOS share retry:** Simulator tests exercise failed provider reads and failed writes followed by retry, including envelope identity preservation. The tests invoke the action directly because the Swift package test runner has no application host; the system share sheet and physical-device interaction remain unverified.
