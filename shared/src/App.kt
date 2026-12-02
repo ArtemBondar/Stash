@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -77,6 +78,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     var collectionName by remember { mutableStateOf("") }
     var pendingCollectionId by remember { mutableStateOf<String?>(null) }
     var collectionSaving by remember { mutableStateOf(false) }
+    var pendingDeletion by remember { mutableStateOf<Pair<StashCollection, String>?>(null) }
     var collectionError by remember { mutableStateOf<String?>(null) }
     var destination by remember { mutableStateOf(InboxDestination.INBOX) }
     var sort by remember { mutableStateOf(InboxSort.NEWEST) }
@@ -262,6 +264,24 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             } finally { collectionSaving = false }
         }
     }
+    val deleteCollection: () -> Unit = delete@{
+        val pending = pendingDeletion ?: return@delete
+        if (collectionSaving) return@delete
+        collectionSaving = true
+        collectionError = null
+        scope.launch {
+            try {
+                store.deleteCollection(pending.first.id, pending.second)
+                if (selectedCollection == pending.first.id) { selectedCollection = null; selectedId = null }
+                pendingDeletion = null
+                generation.invalidate()
+                loading = true
+                refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                collectionError = "Could not delete collection. Please try again."
+            } finally { collectionSaving = false }
+        }
+    }
     val assignCollection: (Capture, String?) -> Unit = assign@{ item, id ->
         if (collectionSaving) return@assign
         collectionSaving = true
@@ -276,6 +296,15 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                 collectionError = "Could not update collection. Please try again."
             } finally { collectionSaving = false }
         }
+    }
+    pendingDeletion?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { if (!collectionSaving) { pendingDeletion = null; collectionError = null } },
+            title = { Text("Delete ${pending.first.name}?") },
+            text = { Text(collectionError ?: "Items will be kept without a collection.") },
+            confirmButton = { Button(onClick = deleteCollection, enabled = !collectionSaving) { Text("Delete collection") } },
+            dismissButton = { Button(onClick = { pendingDeletion = null; collectionError = null }, enabled = !collectionSaving) { Text("Cancel") } },
+        )
     }
     val visibleEntries = sort.order(if (selectedCollection == null) destination.filter(entries) else entries.filter { !it.trashed && !it.archived && it.collectionId == selectedCollection })
     val collectionTitle = collections.find { it.id == selectedCollection }?.name
@@ -292,7 +321,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             DestinationNavigation(destination, navigate, selectedCollection == null)
-                            CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection)
+                            CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingDeletion = it to Uuid.random().toString() })
                             CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
@@ -318,7 +347,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
                         item { DestinationNavigation(destination, navigate, selectedCollection == null) }
-                        item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection) }
+                        item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingDeletion = it to Uuid.random().toString() }) }
                         inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, openLink)
                     }
                 }
@@ -348,13 +377,16 @@ private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDe
 
 @Composable
 private fun CollectionNavigation(collections: List<StashCollection>, selected: String?, onSelect: (String) -> Unit,
-    name: String, onNameChange: (String) -> Unit, saving: Boolean, error: String?, onCreate: () -> Unit) {
+    name: String, onNameChange: (String) -> Unit, saving: Boolean, error: String?, onCreate: () -> Unit, onDelete: (StashCollection) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
         Text("Collections", style = MaterialTheme.typography.titleLarge)
         collections.forEach { collection ->
             Text(collection.name, Modifier.fillMaxWidth().heightIn(min = MinimumTouchTarget).clip(RowShape)
                 .background(if (selected == collection.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                 .selectable(selected = selected == collection.id, role = Role.Tab, onClick = { onSelect(collection.id) }).padding(ElementSpacing))
+        }
+        collections.find { it.id == selected }?.let { collection ->
+            Button(onClick = { onDelete(collection) }, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Delete ${collection.name}") }
         }
         OutlinedTextField(value = name, onValueChange = onNameChange, label = { Text("Collection name") }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Collection name" }, enabled = !saving)
         Button(onClick = onCreate, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Create collection") }

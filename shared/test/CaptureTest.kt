@@ -30,6 +30,7 @@ class CaptureTest {
             override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = Unit
             override suspend fun setTrashed(itemId: String, trashed: Boolean, mutationId: String) = Unit
             override suspend fun collections(): List<StashCollection> = emptyList()
+            override suspend fun deleteCollection(id: String, mutationId: String) = Unit
             override suspend fun createCollection(id: String, name: String) = Unit
             override suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String) = Unit
         }
