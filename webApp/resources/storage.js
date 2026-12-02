@@ -3,7 +3,7 @@ let databasePromise;
 function openDatabase() {
   if (databasePromise) return databasePromise;
   databasePromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open('stash', 3);
+    const request = indexedDB.open('stash', 4);
     let blocked = false;
     request.onupgradeneeded = event => {
       if (event.oldVersion < 1) {
@@ -16,6 +16,10 @@ function openDatabase() {
       }
       if (event.oldVersion < 3) {
         const mutations = request.result.createObjectStore('readLaterMutations', { keyPath: 'sequence', autoIncrement: true });
+        mutations.createIndex('id', 'id', { unique: true });
+      }
+      if (event.oldVersion < 4) {
+        const mutations = request.result.createObjectStore('archivedMutations', { keyPath: 'sequence', autoIncrement: true });
         mutations.createIndex('id', 'id', { unique: true });
       }
     };
@@ -138,6 +142,38 @@ globalThis.stashSetReadLater = async (itemId, readLater, mutationId) => {
   });
 };
 
+globalThis.stashSetArchived = async (itemId, archived, mutationId) => {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    let tx;
+    try { tx = db.transaction(['items', 'archivedMutations'], 'readwrite', {durability: 'strict'}); }
+    catch (error) { reject(error); return; }
+    if (tx.durability !== 'strict') { tx.abort(); reject(new Error('Strict durability unavailable.')); return; }
+    const items = tx.objectStore('items');
+    const mutations = tx.objectStore('archivedMutations');
+    let failure;
+    const previous = mutations.index('id').get(mutationId);
+    previous.onsuccess = () => {
+      if (previous.result) {
+        const m = previous.result;
+        if (m.itemId !== itemId || m.profile !== 'local' || m.archived !== archived) { failure = new Error('Mutation ID conflict.'); tx.abort(); }
+        return;
+      }
+      const itemRequest = items.get(itemId);
+      itemRequest.onsuccess = () => {
+        const item = itemRequest.result;
+        if (!item || item.profile !== 'local') { failure = new Error('Item not found.'); tx.abort(); return; }
+        item.archived = archived;
+        items.put(item);
+        mutations.add({id: mutationId, itemId, profile: 'local', archived});
+      };
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure || tx.error || new Error('Save was aborted.'));
+    tx.onerror = () => {};
+  });
+};
+
 // Encode UTF-16 code units so even unpaired surrogates round-trip unchanged.
 const encode = value => Array.from({length: value.length}, (_, i) => value.charCodeAt(i).toString(16).padStart(4, '0')).join('');
 globalThis.stashItems = async () => {
@@ -147,7 +183,7 @@ globalThis.stashItems = async () => {
     const request = tx.objectStore('items').getAll();
     tx.oncomplete = () => resolve(request.result.filter(item => item.profile === 'local')
       .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
-      .map(item => [encode(item.id), encode(item.text), item.kind, item.createdAt, encode(item.profile), item.favorite ? '1' : '0', item.readLater ? '1' : '0'].join('\t')).join('\n'));
+      .map(item => [encode(item.id), encode(item.text), item.kind, item.createdAt, encode(item.profile), item.favorite ? '1' : '0', item.readLater ? '1' : '0', item.archived ? '1' : '0'].join('\t')).join('\n'));
     tx.onabort = () => reject(tx.error || new Error('Read was aborted.'));
   });
 };
@@ -158,14 +194,15 @@ globalThis.stashPersist = (ok, fail) => {
 };
 globalThis.stashExport = async () => {
   const db = await openDatabase();
-  const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations'], 'readonly');
+  const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations', 'archivedMutations'], 'readonly');
   const items = tx.objectStore('items').getAll();
   const outbox = tx.objectStore('outbox').getAll();
   const favoriteMutations = tx.objectStore('favoriteMutations').getAll();
   const readLaterMutations = tx.objectStore('readLaterMutations').getAll();
+  const archivedMutations = tx.objectStore('archivedMutations').getAll();
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => {
-      const blob = new Blob([JSON.stringify({version: 3, items: items.result, outbox: outbox.result, favoriteMutations: favoriteMutations.result, readLaterMutations: readLaterMutations.result}, null, 2)], {type: 'application/json'});
+      const blob = new Blob([JSON.stringify({version: 4, items: items.result, outbox: outbox.result, favoriteMutations: favoriteMutations.result, readLaterMutations: readLaterMutations.result, archivedMutations: archivedMutations.result}, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'stash-export.json'; link.click();
       URL.revokeObjectURL(url); resolve();

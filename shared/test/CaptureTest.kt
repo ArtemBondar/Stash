@@ -27,6 +27,7 @@ class CaptureTest {
             override suspend fun capture(item: Capture) { stored.add(item) }
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = Unit
             override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = Unit
+            override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = Unit
         }
         assertTrue(hasExactDuplicate(store, "Hello\n"))
         assertFalse(hasExactDuplicate(store, "hello\n"))
@@ -132,6 +133,11 @@ class InboxDestinationTest {
         assertEquals(emptyList(), InboxDestination.LINKS.filter(listOf(note)))
         assertEquals(listOf(note.copy(favorite = true)), InboxDestination.FAVORITES.filter(listOf(link, note.copy(favorite = true))))
         assertEquals(listOf(link.copy(readLater = true)), InboxDestination.READ_LATER.filter(listOf(link.copy(readLater = true), note)))
+        val archived = link.copy(favorite = true, readLater = true, archived = true)
+        for (destination in InboxDestination.entries.filter { it != InboxDestination.ARCHIVE }) {
+            assertEquals(emptyList(), destination.filter(listOf(archived)))
+        }
+        assertEquals(listOf(archived), InboxDestination.ARCHIVE.filter(listOf(archived, note)))
     }
 }
 

@@ -23,6 +23,8 @@ private external fun save(id: String, text: String, kind: String, createdAt: Dou
 private external fun setFavorite(id: String, favorite: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, readLater, mutationId, ok, fail) => globalThis.stashSetReadLater(id, readLater, mutationId).then(() => ok(), e => fail(String(e)))")
 private external fun setReadLater(id: String, readLater: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(id, archived, mutationId, ok, fail) => globalThis.stashSetArchived(id, archived, mutationId).then(() => ok(), e => fail(String(e)))")
+private external fun setArchived(id: String, archived: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashItems().then(ok, e => fail(String(e)))")
 private external fun read(ok: (String) -> Unit, fail: (String) -> Unit)
 private fun decode(value: String): String = value.chunked(4).map { it.toInt(16).toChar() }.joinToString("")
@@ -33,6 +35,9 @@ private class BrowserStore : CaptureStore {
     }
     override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String): Unit = suspendCoroutine { continuation ->
         setReadLater(itemId, readLater, mutationId, { continuation.resume(Unit) }, { continuation.resumeWithException(IllegalStateException(it)) })
+    }
+    override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String): Unit = suspendCoroutine { continuation ->
+        setArchived(itemId, archived, mutationId, { continuation.resume(Unit) }, { continuation.resumeWithException(IllegalStateException(it)) })
     }
     override suspend fun capture(item: Capture): Unit = suspendCoroutine { continuation ->
         save(item.id, item.text, item.kind.name, item.createdAt.toDouble(), item.profile,
@@ -47,7 +52,7 @@ private class BrowserStore : CaptureStore {
         if (data.isEmpty()) return emptyList()
         return data.split("\n").map { row ->
             val fields = row.split("\t")
-            Capture(decode(fields[0]), decode(fields[1]), CaptureKind.valueOf(fields[2]), fields[3].toLong(), decode(fields[4]), fields[5] == "1", fields[6] == "1")
+            Capture(decode(fields[0]), decode(fields[1]), CaptureKind.valueOf(fields[2]), fields[3].toLong(), decode(fields[4]), fields[5] == "1", fields[6] == "1", fields[7] == "1")
         }.filter { it.text.contains(query, ignoreCase = true) }
     }
 }

@@ -17,6 +17,7 @@ class HandoffImportTest {
         val store = object : CaptureStore {
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = error("Not used")
+            override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = emptyList<Capture>()
             override suspend fun capture(item: Capture) { throw CancellationException() }
         }
@@ -34,6 +35,7 @@ class HandoffImportTest {
         val store = object : CaptureStore {
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = error("Not used")
+            override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = emptyList<Capture>()
             override suspend fun capture(item: Capture) { throw IllegalStateException() }
         }
@@ -59,6 +61,7 @@ class HandoffImportTest {
         val store = object : CaptureStore {
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = error("Not used")
+            override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = emptyList<Capture>()
             override suspend fun capture(item: Capture) {
                 events += "read ${item.id}"
@@ -82,6 +85,7 @@ class HandoffImportTest {
         val store = object : CaptureStore {
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = error("Not used")
+            override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = saved.values.toList()
             override suspend fun capture(item: Capture) {
                 if (item == second && fail) throw IllegalStateException()
