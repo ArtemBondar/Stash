@@ -81,6 +81,8 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     var favoriteError by remember { mutableStateOf(false) }
     var readLaterSaving by remember { mutableStateOf(false) }
     var readLaterError by remember { mutableStateOf(false) }
+    var archiveSaving by remember { mutableStateOf(false) }
+    var archiveError by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val duplicateGeneration = remember { InboxReadGeneration() }
@@ -194,6 +196,22 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             } finally { readLaterSaving = false }
         }
     }
+    val toggleArchive: (Capture) -> Unit = toggle@{ item ->
+        if (archiveSaving) return@toggle
+        archiveSaving = true
+        archiveError = false
+        scope.launch {
+            try {
+                store.setArchived(item.id, !item.archived, Uuid.random().toString())
+                selectedId = null
+                generation.invalidate()
+                loading = true
+                refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                archiveError = true
+            } finally { archiveSaving = false }
+        }
+    }
     val visibleEntries = sort.order(destination.filter(entries))
     val toggleSort: () -> Unit = { sort = if (sort == InboxSort.NEWEST) InboxSort.OLDEST else InboxSort.NEWEST }
     val retry: () -> Unit = {
@@ -211,7 +229,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                             CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, openLink, selectedId) { selectedId = it }
+                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, openLink, selectedId) { selectedId = it }
                         }
                         Column(Modifier.weight(1.15f).fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             Text("Item details", style = MaterialTheme.typography.titleLarge)
@@ -233,7 +251,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
                         item { DestinationNavigation(destination, navigate) }
-                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, openLink)
+                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, openLink)
                     }
                 }
             }
@@ -306,6 +324,7 @@ private fun LazyListScope.inboxContent(
     loading: Boolean, loadFailed: Boolean, onRetry: () -> Unit,
     sort: InboxSort, onToggleSort: () -> Unit, favoriteSaving: Boolean, favoriteError: Boolean, onFavorite: (Capture) -> Unit,
     readLaterSaving: Boolean, readLaterError: Boolean, onReadLater: (Capture) -> Unit,
+    archiveSaving: Boolean, archiveError: Boolean, onArchive: (Capture) -> Unit,
     openLink: ((String) -> Boolean)?, selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
 ) {
     item {
@@ -315,6 +334,7 @@ private fun LazyListScope.inboxContent(
             Button(onClick = onToggleSort, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Sort: ${sort.label}") }
             if (favoriteError) Text("Could not update favorite. Please try again.", color = MaterialTheme.colorScheme.error)
             if (readLaterError) Text("Could not update Read Later. Please try again.", color = MaterialTheme.colorScheme.error)
+            if (archiveError) Text("Could not update Archive. Please try again.", color = MaterialTheme.colorScheme.error)
         }
     }
     when {
@@ -351,6 +371,9 @@ private fun LazyListScope.inboxContent(
                 }
                 Button(enabled = !readLaterSaving, onClick = { onReadLater(item) }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
                     Text(if (item.readLater) "Remove from Read Later" else "Save to Read Later")
+                }
+                Button(enabled = !archiveSaving, onClick = { onArchive(item) }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
+                    Text(if (item.archived) "Restore to Inbox" else "Archive")
                 }
                 openableUrl(item)?.let { url -> OpenLinkButton(url, openLink) }
             }

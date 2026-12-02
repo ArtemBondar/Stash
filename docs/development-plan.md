@@ -151,3 +151,5 @@ Duplicate checking is an optional, on-demand local lookup for exact original tex
 Saved standalone HTTP(S) captures can be opened in the platform browser from the Inbox. This explicit action leaves the stored original unchanged and does not fetch metadata or add offline article support. Browser links use a new tab with opener access disabled; browser pop-up blocking may be silent. The focused browser check is `node webApp/test/browser.mjs --open-link-only` after the web build.
 
 Read Later is a reversible local item state with its own navigation destination. Native databases and browser storage commit the state and a uniquely identified mutation together, so it survives restart and can later be synchronized. Existing captures remain in Inbox and default to not marked; the original content is unchanged.
+
+Archive and restore are available locally from item actions and the Archive destination. Archived items leave Inbox, Favorites, and Read Later; restoring preserves their earlier marks. State and pending mutations are durable offline on native and web. Cross-device synchronization remains planned.
