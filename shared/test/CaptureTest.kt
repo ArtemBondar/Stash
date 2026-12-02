@@ -28,6 +28,7 @@ class CaptureTest {
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = Unit
             override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = Unit
             override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = Unit
+            override suspend fun setTrashed(itemId: String, trashed: Boolean, mutationId: String) = Unit
         }
         assertTrue(hasExactDuplicate(store, "Hello\n"))
         assertFalse(hasExactDuplicate(store, "hello\n"))
@@ -123,6 +124,16 @@ class CaptureShortcutTest {
 }
 
 class InboxDestinationTest {
+    @Test fun trashHidesItemsAndRestorePreservesTheirPreviousDestination() {
+        val archived = Capture("a", "saved", CaptureKind.NOTE, 1, favorite = true, readLater = true, archived = true)
+        val trashed = archived.copy(trashed = true)
+        for (destination in InboxDestination.entries.filter { it != InboxDestination.TRASH }) {
+            assertEquals(emptyList(), destination.filter(listOf(trashed)))
+        }
+        assertEquals(listOf(trashed), InboxDestination.TRASH.filter(listOf(trashed, archived)))
+        assertEquals(listOf(archived), InboxDestination.ARCHIVE.filter(listOf(trashed.copy(trashed = false))))
+    }
+
     @Test fun destinationsFilterSearchResultsByStoredKind() {
         val link = Capture("link", "https://example.com", CaptureKind.LINK, 2)
         val note = Capture("note", "See https://example.com", CaptureKind.NOTE, 1)

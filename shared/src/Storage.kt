@@ -43,6 +43,12 @@ data class ArchivedRow(@PrimaryKey val itemId: String, val archived: Boolean)
 @Entity(indices = [Index(value = ["id"], unique = true)])
 data class ArchivedMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val profile: String, val archived: Boolean)
 
+@Entity
+data class TrashedRow(@PrimaryKey val itemId: String, val trashed: Boolean)
+
+@Entity(indices = [Index(value = ["id"], unique = true)])
+data class TrashedMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val profile: String, val trashed: Boolean)
+
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("CREATE TABLE IF NOT EXISTS `FavoriteRow` (`itemId` TEXT NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`itemId`))")
@@ -64,6 +70,14 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         connection.execSQL("CREATE TABLE IF NOT EXISTS `ArchivedRow` (`itemId` TEXT NOT NULL, `archived` INTEGER NOT NULL, PRIMARY KEY(`itemId`))")
         connection.execSQL("CREATE TABLE IF NOT EXISTS `ArchivedMutation` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `itemId` TEXT NOT NULL, `profile` TEXT NOT NULL, `archived` INTEGER NOT NULL)")
         connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_ArchivedMutation_id` ON `ArchivedMutation` (`id`)")
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `TrashedRow` (`itemId` TEXT NOT NULL, `trashed` INTEGER NOT NULL, PRIMARY KEY(`itemId`))")
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `TrashedMutation` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `itemId` TEXT NOT NULL, `profile` TEXT NOT NULL, `trashed` INTEGER NOT NULL)")
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_TrashedMutation_id` ON `TrashedMutation` (`id`)")
     }
 }
 
@@ -99,6 +113,14 @@ abstract class CaptureDao {
     abstract suspend fun archivedMutation(id: String): ArchivedMutation?
     @Upsert abstract suspend fun putArchived(archived: ArchivedRow)
     @Insert abstract suspend fun insertArchivedMutation(mutation: ArchivedMutation)
+    @Query("SELECT * FROM TrashedRow")
+    abstract suspend fun trashedStates(): List<TrashedRow>
+    @Query("SELECT * FROM TrashedMutation ORDER BY sequence")
+    abstract suspend fun trashedMutations(): List<TrashedMutation>
+    @Query("SELECT * FROM TrashedMutation WHERE id = :id")
+    abstract suspend fun trashedMutation(id: String): TrashedMutation?
+    @Upsert abstract suspend fun putTrashed(trashed: TrashedRow)
+    @Insert abstract suspend fun insertTrashedMutation(mutation: TrashedMutation)
     @Insert abstract suspend fun insert(item: CaptureRow)
     @Insert abstract suspend fun insertOutbox(entry: OutboxEntry)
 
@@ -142,6 +164,19 @@ abstract class CaptureDao {
     }
 
     @Transaction
+    open suspend fun setTrashed(itemId: String, value: Boolean, mutationId: String) {
+        val existingMutation = trashedMutation(mutationId)
+        if (existingMutation != null) {
+            check(existingMutation.itemId == itemId && existingMutation.profile == LOCAL_PROFILE && existingMutation.trashed == value)
+            return
+        }
+        val item = find(itemId)
+        require(item != null && item.profile == LOCAL_PROFILE) { "Item not found" }
+        putTrashed(TrashedRow(itemId, value))
+        insertTrashedMutation(TrashedMutation(id = mutationId, itemId = itemId, profile = LOCAL_PROFILE, trashed = value))
+    }
+
+    @Transaction
     open suspend fun capture(item: CaptureRow) {
         val existing = find(item.id)
         if (existing != null) {
@@ -159,18 +194,20 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
         val favorites = dao.favorites().associate { it.itemId to it.favorite }
         val readLater = dao.readLaters().associate { it.itemId to it.readLater }
         val archived = dao.archivedStates().associate { it.itemId to it.archived }
+        val trashed = dao.trashedStates().associate { it.itemId to it.trashed }
         dao.rows().filter { it.text.contains(query, ignoreCase = true) }
-            .map { it.toCapture().copy(favorite = favorites[it.id] ?: false, readLater = readLater[it.id] ?: false, archived = archived[it.id] ?: false) }
+            .map { it.toCapture().copy(favorite = favorites[it.id] ?: false, readLater = readLater[it.id] ?: false, archived = archived[it.id] ?: false, trashed = trashed[it.id] ?: false) }
     }
     override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setFavorite(itemId, favorite, mutationId) }
     override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setReadLater(itemId, readLater, mutationId) }
     override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setArchived(itemId, archived, mutationId) }
+    override suspend fun setTrashed(itemId: String, trashed: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setTrashed(itemId, trashed, mutationId) }
     override suspend fun capture(item: Capture) = withContext(Dispatchers.Default) {
         database.dao().capture(CaptureRow(item.id, item.text, item.kind, item.createdAt, item.profile))
     }
 }
 
-@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class], version = 4)
+@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class], version = 5)
 @ConstructedBy(StashDatabaseConstructor::class)
 abstract class StashDatabase : RoomDatabase() { abstract fun dao(): CaptureDao }
 

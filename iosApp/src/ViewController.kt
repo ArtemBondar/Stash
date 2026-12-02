@@ -31,7 +31,7 @@ class HandoffImports {
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 fun ViewController(imports: HandoffImports) = ComposeUIViewController {
     val directory = NSFileManager.defaultManager.URLForDirectory(NSDocumentDirectory, NSUserDomainMask, null, true, null)!!.path!!
-    val database = remember { Room.databaseBuilder<StashDatabase>("$directory/stash.db").setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build() }
+    val database = remember { Room.databaseBuilder<StashDatabase>("$directory/stash.db").setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build() }
     DisposableEffect(database) { onDispose { database.close() } }
     val store = remember(database) { RoomCaptureStore(database) }
     var ready by remember { mutableStateOf(false) }

@@ -15,6 +15,7 @@ class QuickCaptureSessionTest {
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = error("Not used")
             override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = error("Not used")
+            override suspend fun setTrashed(itemId: String, trashed: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = emptyList<Capture>()
             override suspend fun capture(item: Capture) { throw Exception() }
         }
@@ -33,6 +34,7 @@ class QuickCaptureSessionTest {
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = error("Not used")
             override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = error("Not used")
             override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = error("Not used")
+            override suspend fun setTrashed(itemId: String, trashed: Boolean, mutationId: String) = error("Not used")
             override suspend fun items(query: String) = emptyList<Capture>()
             override suspend fun capture(item: Capture) {
                 writes += item
