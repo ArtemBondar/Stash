@@ -7,10 +7,10 @@ const val LOCAL_PROFILE = "local"
 enum class CaptureKind { LINK, NOTE }
 
 enum class InboxDestination(val label: String, private val kind: CaptureKind?) {
-    INBOX("Inbox", null), LINKS("Links", CaptureKind.LINK), NOTES("Notes", CaptureKind.NOTE), FAVORITES("Favorites", null);
+    INBOX("Inbox", null), LINKS("Links", CaptureKind.LINK), NOTES("Notes", CaptureKind.NOTE), FAVORITES("Favorites", null), READ_LATER("Read Later", null);
 
     fun filter(items: List<Capture>): List<Capture> =
-        if (this == FAVORITES) items.filter { it.favorite } else if (kind == null) items else items.filter { it.kind == kind }
+        if (this == FAVORITES) items.filter { it.favorite } else if (this == READ_LATER) items.filter { it.readLater } else if (kind == null) items else items.filter { it.kind == kind }
 }
 
 enum class InboxSort(val label: String) {
@@ -22,7 +22,7 @@ enum class InboxSort(val label: String) {
     }
 }
 
-data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE, val favorite: Boolean = false)
+data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE, val favorite: Boolean = false, val readLater: Boolean = false)
 
 class CaptureConflict : IllegalStateException("This capture ID already belongs to different content. Copy your text and try again.")
 class CaptureDurabilityUnavailable : IllegalStateException()
@@ -53,6 +53,7 @@ interface CaptureStore {
     suspend fun items(query: String = ""): List<Capture>
     suspend fun capture(item: Capture)
     suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String)
+    suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String)
 }
 
 internal suspend fun hasExactDuplicate(store: CaptureStore, text: String): Boolean =

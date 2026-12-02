@@ -26,6 +26,7 @@ class CaptureTest {
             override suspend fun items(query: String) = stored.filter { it.text.contains(query, ignoreCase = true) }
             override suspend fun capture(item: Capture) { stored.add(item) }
             override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = Unit
+            override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = Unit
         }
         assertTrue(hasExactDuplicate(store, "Hello\n"))
         assertFalse(hasExactDuplicate(store, "hello\n"))
@@ -130,6 +131,7 @@ class InboxDestinationTest {
         assertEquals(listOf(note), InboxDestination.NOTES.filter(searchResults))
         assertEquals(emptyList(), InboxDestination.LINKS.filter(listOf(note)))
         assertEquals(listOf(note.copy(favorite = true)), InboxDestination.FAVORITES.filter(listOf(link, note.copy(favorite = true))))
+        assertEquals(listOf(link.copy(readLater = true)), InboxDestination.READ_LATER.filter(listOf(link.copy(readLater = true), note)))
     }
 }
 

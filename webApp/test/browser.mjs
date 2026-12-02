@@ -53,12 +53,14 @@ try {
   await send('Emulation.setDeviceMetricsOverride', {width:1000, height:800, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
-  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 2 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
+  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 3 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
+  assert.equal(await evaluate(`(async () => { await stashSetReadLater('legacy', true, 'later-1'); await stashSetReadLater('legacy', true, 'later-1'); const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'readLaterMutations']); const item = tx.objectStore('items').get('legacy'); const mutations = tx.objectStore('readLaterMutations').getAll(); tx.oncomplete = () => resolve(item.result.readLater && mutations.result.length === 1); tx.onabort = reject; }); })()`), true);
   await until(() => evaluate("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)"), 'service worker activation');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Offline app ready.'), 'offline status');
   async function clickControl(predicate) {
     const node = (await send('Accessibility.getFullAXTree')).nodes.find(predicate);
     assert.ok(node, 'Expected accessible control');
+    await send('DOM.scrollIntoViewIfNeeded', {backendNodeId: node.backendDOMNodeId});
     const {model} = await send('DOM.getBoxModel', {backendNodeId: node.backendDOMNodeId});
     const [left, top, right, , , bottom] = model.border;
     const x = (left + right) / 2, y = (top + bottom) / 2;
@@ -107,6 +109,14 @@ try {
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Add to favorites'), 'favorite control');
   await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Add to favorites');
   await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const all = tx.objectStore('items').getAll(); tx.oncomplete = () => resolve(all.result.some(i => i.text === 'Captured via UI' && i.favorite)); tx.onabort = reject; }); })()`), 'UI favorite save');
+  await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Remove from favorites'), 'favorite refresh');
+  await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Save to Read Later'), 'Read Later control');
+  await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Save to Read Later');
+  await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const all = tx.objectStore('items').getAll(); tx.oncomplete = () => resolve(all.result.some(i => i.text === 'Captured via UI' && i.readLater)); tx.onabort = reject; }); })()`), 'UI Read Later save');
+  await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Remove from Read Later'), 'Read Later refresh');
+  await clickControl(n => n.name?.value === 'Read Later' && !!n.backendDOMNodeId);
+  await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Captured via UI'), 'Read Later destination');
+  assert.equal(await evaluate(`stashSetReadLater('legacy', false, 'later-1').then(() => false, () => true)`), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); const tx = db.transaction('items', 'readwrite', {durability:'strict'}); const strict = tx.durability === 'strict'; tx.abort(); return strict; })()`), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); const original = db.transaction; let aborted = false, requested; db.transaction = (...args) => { requested = args[2]?.durability; return {abort() { aborted = true; }}; }; try { await stashCapture('unsupported', 'keep draft', 'NOTE', 123, 'local'); return false; } catch (e) { return requested === 'strict' && aborted && e.name === 'CaptureDurabilityUnavailable'; } finally { db.transaction = original; } })()`), true);
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); const original = db.transaction; db.transaction = () => { throw new TypeError('unsupported options'); }; try { await stashCapture('unsupported', 'keep draft', 'NOTE', 123, 'local'); return false; } catch (e) { return e.name === 'CaptureDurabilityUnavailable'; } finally { db.transaction = original; } })()`), true);
