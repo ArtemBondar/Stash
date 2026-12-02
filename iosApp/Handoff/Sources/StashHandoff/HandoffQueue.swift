@@ -6,7 +6,7 @@ func sharedText(from value: Any?) -> String? {
     switch value {
     case let text as String: return text
     case let text as NSAttributedString: return text.string
-    case let url as URL: return url.absoluteString
+    case let url as URL: return url.isFileURL ? nil : url.absoluteString
     case let data as Data: return String(data: data, encoding: .utf8)
     default: return nil
     }

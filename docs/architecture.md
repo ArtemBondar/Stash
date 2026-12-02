@@ -128,6 +128,8 @@ A failed database import remains the active batch until the user retries success
 
 The iOS Share Extension retries provider reads after transient failures and retries storage using the same envelope after it has been created. Its controller is compiled by the handoff Swift package as well as the extension so simulator tests can exercise retry behavior without a host app; successful handoff still requires a durable queue write.
 
+If an item provider returns a local file URL, the extension reports that files are not supported and does not publish any part of that share. It never treats an ephemeral file path as the shared text or as a saved link. A literal text string containing a file URL remains text.
+
 ## Inbox ordering
 
 Inbox sorting is a session-only presentation choice applied after local search and destination filtering. Creation time and capture ID provide a deterministic order across storage adapters; changing the order does not write to storage or the outbox. Persisting preferences is a separate future slice.

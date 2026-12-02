@@ -7,6 +7,31 @@ import XCTest
 
 final class ShareControllerTests: XCTestCase {
     @MainActor
+    func testFileURLInMixedShareDoesNotPublishPartialContent() throws {
+        let controller = ShareController()
+        let text = NSItemProvider(object: "keep this" as NSString)
+        let file = NSItemProvider(object: "placeholder" as NSString)
+        controller.providers = { [text, file] }
+        controller.loadProvider = { provider, _, completion in
+            completion(provider === text ? "keep this" as NSString : URL(fileURLWithPath: "/tmp/shared.txt") as NSURL, nil)
+        }
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
+        controller.publish = { _, _ in XCTFail("A file URL must not be published as captured content") }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
+        let retry = try XCTUnwrap(stack.arrangedSubviews[1] as? UIButton)
+        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        let failure = expectation(for: NSPredicate { _, _ in status.text == "Files cannot be saved to Stash yet." }, evaluatedWith: nil)
+        wait(for: [failure], timeout: 5)
+        XCTAssertTrue(retry.isHidden)
+        XCTAssertEqual(done.title(for: .normal), "Done")
+        XCTAssertFalse(done.isHidden)
+    }
+
+    @MainActor
     func testRetryReadsOnlyFailedProviderAndPreservesOriginalOrder() throws {
         let controller = ShareController()
         let first = NSItemProvider(object: "first" as NSString)
