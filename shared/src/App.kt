@@ -74,6 +74,14 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     val draft = remember { CaptureDraft() }
     var query by remember { mutableStateOf("") }
     var collections by remember { mutableStateOf<List<StashCollection>>(emptyList()) }
+    var tags by remember { mutableStateOf<List<StashTag>>(emptyList()) }
+    var itemTags by remember { mutableStateOf<List<ItemTag>>(emptyList()) }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
+    var tagName by remember { mutableStateOf("") }
+    var pendingTagId by remember { mutableStateOf<String?>(null) }
+    var pendingTagMutation by remember { mutableStateOf<Pair<Triple<String, String, Boolean>, String>?>(null) }
+    var tagSaving by remember { mutableStateOf(false) }
+    var tagError by remember { mutableStateOf<String?>(null) }
     var selectedCollection by remember { mutableStateOf<String?>(null) }
     var collectionName by remember { mutableStateOf("") }
     var pendingCollectionId by remember { mutableStateOf<String?>(null) }
@@ -139,9 +147,13 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
         try {
             val result = store.items(query)
             val loadedCollections = store.collections()
+            val loadedTags = store.tags()
+            val loadedItemTags = store.itemTags()
             generation.applyIfCurrent(request) {
                 entries = result
                 collections = loadedCollections
+                tags = loadedTags
+                itemTags = loadedItemTags
                 if (selectedId != null && result.none { it.id == selectedId }) selectedId = null
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -184,7 +196,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
         }
     }
     val navigate: (InboxDestination) -> Unit = {
-        if (destination != it || selectedCollection != null) { destination = it; selectedCollection = null; selectedId = null }
+        if (destination != it || selectedCollection != null || selectedTag != null) { destination = it; selectedCollection = null; selectedTag = null; selectedId = null }
     }
     val toggleFavorite: (Capture) -> Unit = toggle@{ item ->
         if (favoriteSaving) return@toggle
@@ -320,6 +332,38 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             } finally { collectionSaving = false }
         }
     }
+    val createTag: () -> Unit = create@{
+        if (tagSaving) return@create
+        if (tagName.isBlank()) { tagError = "Enter a tag name."; return@create }
+        val id = pendingTagId ?: Uuid.random().toString().also { pendingTagId = it }
+        val name = tagName.trim()
+        tagSaving = true; tagError = null
+        scope.launch {
+            try {
+                store.createTag(id, name)
+                tagName = ""; pendingTagId = null
+                generation.invalidate(); loading = true; refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                tagError = "Could not create tag. Please try again."
+            } finally { tagSaving = false }
+        }
+    }
+    val toggleTag: (Capture, StashTag) -> Unit = toggle@{ item, tag ->
+        if (tagSaving) return@toggle
+        val change = Triple(item.id, tag.id, itemTags.none { it.itemId == item.id && it.tagId == tag.id })
+        val mutation = pendingTagMutation?.takeIf { it.first == change }?.second ?: Uuid.random().toString()
+        pendingTagMutation = change to mutation
+        tagSaving = true; tagError = null
+        scope.launch {
+            try {
+                store.setTag(change.first, change.second, change.third, mutation)
+                pendingTagMutation = null
+                generation.invalidate(); loading = true; refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                tagError = "Could not update tag. Please try again."
+            } finally { tagSaving = false }
+        }
+    }
     pendingDeletion?.let { pending ->
         AlertDialog(
             onDismissRequest = { if (!collectionSaving) { pendingDeletion = null; collectionError = null } },
@@ -329,8 +373,8 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             dismissButton = { Button(onClick = { pendingDeletion = null; collectionError = null }, enabled = !collectionSaving) { Text("Cancel") } },
         )
     }
-    val visibleEntries = sort.order(if (selectedCollection == null) destination.filter(entries) else entries.filter { !it.trashed && !it.archived && it.collectionId == selectedCollection })
-    val collectionTitle = collections.find { it.id == selectedCollection }?.name
+    val visibleEntries = sort.order(if (selectedTag != null) entries.filter { item -> !item.trashed && !item.archived && itemTags.any { it.itemId == item.id && it.tagId == selectedTag } } else if (selectedCollection == null) destination.filter(entries) else entries.filter { !it.trashed && !it.archived && it.collectionId == selectedCollection })
+    val collectionTitle = tags.find { it.id == selectedTag }?.name ?: collections.find { it.id == selectedCollection }?.name
     val toggleSort: () -> Unit = { sort = if (sort == InboxSort.NEWEST) InboxSort.OLDEST else InboxSort.NEWEST }
     val retry: () -> Unit = {
         generation.invalidate()
@@ -343,12 +387,13 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                 if (maxWidth >= WideInboxWidth) {
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            DestinationNavigation(destination, navigate, selectedCollection == null)
-                            CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() })
+                            DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null)
+                            CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() })
+                            TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag)
                             CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, openLink, selectedId) { selectedId = it }
+                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, tags, itemTags, tagSaving, toggleTag, openLink, selectedId) { selectedId = it }
                         }
                         Column(Modifier.weight(1.15f).fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             Text("Item details", style = MaterialTheme.typography.titleLarge)
@@ -369,9 +414,10 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                 } else {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
-                        item { DestinationNavigation(destination, navigate, selectedCollection == null) }
-                        item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() }) }
-                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, openLink)
+                        item { DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null) }
+                        item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() }) }
+                        item { TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag) }
+                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, tags, itemTags, tagSaving, toggleTag, openLink)
                     }
                 }
             }
@@ -395,6 +441,23 @@ private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDe
                 color = if (isSelected) colors.onSecondaryContainer else colors.onSurface,
             )
         }
+    }
+}
+
+@Composable
+private fun TagNavigation(tags: List<StashTag>, selected: String?, onSelect: (String) -> Unit,
+    name: String, onNameChange: (String) -> Unit, saving: Boolean, error: String?, onCreate: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+        Text("Tags", style = MaterialTheme.typography.titleLarge)
+        tags.forEach { tag ->
+            Text(tag.name, Modifier.fillMaxWidth().heightIn(min = MinimumTouchTarget).clip(RowShape)
+                .background(if (tag.id == selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                .selectable(selected = tag.id == selected, role = Role.Tab, onClick = { onSelect(tag.id) })
+                .padding(ElementSpacing))
+        }
+        OutlinedTextField(value = name, onValueChange = onNameChange, label = { Text("Tag name") }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Tag name" }, enabled = !saving)
+        Button(onClick = onCreate, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Create tag") }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 
@@ -472,6 +535,7 @@ private fun LazyListScope.inboxContent(
     archiveSaving: Boolean, archiveError: Boolean, onArchive: (Capture) -> Unit,
     trashSaving: Boolean, trashError: Boolean, onTrash: (Capture) -> Unit,
     collections: List<StashCollection>, collectionTitle: String?, collectionSaving: Boolean, onCollection: (Capture, String?) -> Unit,
+    tags: List<StashTag>, itemTags: List<ItemTag>, tagSaving: Boolean, onTag: (Capture, StashTag) -> Unit,
     openLink: ((String) -> Boolean)?, selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
 ) {
     item {
@@ -515,6 +579,12 @@ private fun LazyListScope.inboxContent(
                     )
                 }
                 if (!item.trashed) {
+                    tags.forEach { tag ->
+                        val present = itemTags.any { it.itemId == item.id && it.tagId == tag.id }
+                        Button(enabled = !tagSaving, onClick = { onTag(item, tag) }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
+                            Text(if (present) "Remove tag: ${tag.name}" else "Add tag: ${tag.name}")
+                        }
+                    }
                     if (collections.isNotEmpty()) {
                         var expanded by remember(item.id) { mutableStateOf(false) }
                         Box {

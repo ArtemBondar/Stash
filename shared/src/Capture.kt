@@ -28,6 +28,9 @@ enum class InboxSort(val label: String) {
     }
 }
 
+data class StashTag(val id: String, val name: String)
+data class ItemTag(val itemId: String, val tagId: String)
+
 data class StashCollection(val id: String, val name: String)
 
 data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE, val favorite: Boolean = false, val readLater: Boolean = false, val archived: Boolean = false, val trashed: Boolean = false, val collectionId: String? = null)
@@ -58,6 +61,10 @@ fun classifyCapture(text: String): CaptureKind {
 }
 
 interface CaptureStore {
+    suspend fun tags(): List<StashTag>
+    suspend fun itemTags(): List<ItemTag>
+    suspend fun createTag(id: String, name: String)
+    suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String)
     suspend fun collections(): List<StashCollection>
     suspend fun renameCollection(id: String, name: String, mutationId: String)
     suspend fun deleteCollection(id: String, mutationId: String)
