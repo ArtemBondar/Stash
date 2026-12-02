@@ -49,8 +49,9 @@ try {
   function send(method, params = {}) { return new Promise((resolve,reject) => { const id = ++next; pending.set(id,[resolve,reject]); socket.send(JSON.stringify({id,method,params})); }); }
   async function evaluate(expression) { const result = await send('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true}); if (result.exceptionDetails) throw new Error(result.exceptionDetails.text); return result.result.value; }
   await send('Runtime.enable'); await send('Log.enable');
+  await until(() => evaluate("location.pathname === '/seed' && document.readyState === 'complete'"), 'seed page');
   await evaluate(`new Promise((resolve, reject) => { const request = indexedDB.open('stash', 1); request.onupgradeneeded = () => { const db = request.result; const items = db.createObjectStore('items', {keyPath:'id'}); const outbox = db.createObjectStore('outbox', {keyPath:'id'}); items.add({id:'legacy', text:'legacy item', kind:'NOTE', createdAt:1, profile:'local'}); outbox.add({id:'legacy', itemId:'legacy', profile:'local'}); }; request.onsuccess = () => { request.result.close(); resolve(true); }; request.onerror = () => reject(request.error); })`);
-  await send('Emulation.setDeviceMetricsOverride', {width:1000, height:800, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
+  await send('Emulation.setDeviceMetricsOverride', {width:1000, height:1400, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 6 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
@@ -70,7 +71,7 @@ try {
   }
   if (process.argv.includes('--collections-only')) {
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'migrated item');
-    await clickControl(n => n.role?.value === 'textbox');
+    await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Collection name');
     await send('Input.insertText', {text:'Reading'});
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Reading'), 'collection name draft');
     await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Create collection');
@@ -118,7 +119,7 @@ try {
     console.log('PASS: saved link opens the original URL');
   } else {
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'migrated inbox item');
-  await clickControl(n => n.role?.value === 'textbox');
+  await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Link or text');
   await send('Input.insertText', {text:'Captured via UI'});
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Captured via UI'), 'capture draft');
   const duplicatesOnly = process.argv.includes('--duplicates-only');
@@ -136,7 +137,7 @@ try {
   await until(() => evaluate("stashItems().then(s => s.includes('004300610070007400750072006500640020007600690061002000550049'))"), 'UI capture');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Captured via UI'), 'captured inbox item');
   if (duplicatesOnly) {
-    await clickControl(n => n.role?.value === 'textbox');
+    await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Link or text');
     await send('Input.insertText', {text:'Captured via UI'});
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Captured via UI'), 'duplicate draft');
     await checkForResult('An exact match already exists. You can still save.');

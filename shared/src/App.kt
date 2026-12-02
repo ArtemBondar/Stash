@@ -47,6 +47,8 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -354,7 +356,7 @@ private fun CollectionNavigation(collections: List<StashCollection>, selected: S
                 .background(if (selected == collection.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                 .selectable(selected = selected == collection.id, role = Role.Tab, onClick = { onSelect(collection.id) }).padding(ElementSpacing))
         }
-        OutlinedTextField(value = name, onValueChange = onNameChange, label = { Text("Collection name") }, modifier = Modifier.fillMaxWidth(), enabled = !saving)
+        OutlinedTextField(value = name, onValueChange = onNameChange, label = { Text("Collection name") }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Collection name" }, enabled = !saving)
         Button(onClick = onCreate, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Create collection") }
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
     }
@@ -379,7 +381,7 @@ private fun CaptureEditor(
         },
         label = { Text("Link or text") },
         maxLines = 5,
-        modifier = Modifier.fillMaxWidth().onPreviewKeyEvent {
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Link or text" }.onPreviewKeyEvent {
             val isEnter = it.key == Key.Enter
             val isKeyUp = it.type == KeyEventType.KeyUp
             val action = captureShortcutAction(isEnter, isKeyUp, it.isCtrlPressed || it.isMetaPressed, fieldValue.composition != null, shortcutArmed)
