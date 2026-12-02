@@ -1,5 +1,7 @@
 # Compatibility and CLI evidence
 
+**iOS import retry ordering:** A regression failed before retry handling was added. The final shared suite passed on JVM (21 tests) and iOS simulator (16 tests), including retry ordering and cancellation. An unsigned `./kotlin build -m iosApp` passed on retry; the first attempt stalled during native app compilation and was interrupted. Logs: `/private/tmp/stash-ios-import-red.log`, `/private/tmp/stash-ios-import-jvm-final.log`, `/private/tmp/stash-ios-import-simulator.log`, and `/private/tmp/stash-ios-import-build-retry.log`. The tests exercise the import loop rather than the containing app's visible controls.
+
 **iOS multi-attachment retry:** A regression test failed before the fix when a previously read provider returned changed content on retry. The complete Swift handoff suite then passed on the iPhone 17 Pro iOS 26.5 simulator (14 tests). Logs: `/private/tmp/stash-ios-retry-red.log` and `/private/tmp/stash-ios-retry-green.log`. Real third-party providers and physical-device behavior remain unverified.
 
 **iOS share cancellation:** A simulator unit test controls the provider callback and checks that cancelling while reading prevents a late callback from starting publication. It invokes the action directly because the package test runner has no application host; the system share sheet and physical-device interaction remain unverified.

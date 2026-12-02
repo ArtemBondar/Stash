@@ -1,5 +1,7 @@
 package org.example.stash
 
+import kotlinx.coroutines.CancellationException
+
 const val LOCAL_PROFILE = "local"
 
 enum class CaptureKind { LINK, NOTE }
@@ -105,5 +107,24 @@ suspend fun importHandoffCaptures(
     for (capture in captures) {
         store.capture(capture)
         acknowledge(capture.id)
+    }
+}
+
+// Keep a failed snapshot ahead of later snapshots until the user requests a retry.
+suspend fun importHandoffCapturesWithRetry(
+    captures: List<Capture>,
+    store: CaptureStore,
+    acknowledge: (String) -> Unit,
+    awaitRetry: suspend () -> Unit,
+) {
+    while (true) {
+        try {
+            importHandoffCaptures(captures, store, acknowledge)
+            return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            awaitRetry()
+        }
     }
 }

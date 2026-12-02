@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
@@ -40,34 +39,37 @@ fun ViewController(imports: HandoffImports) = ComposeUIViewController {
     var refresh by remember { mutableStateOf(0) }
     var retry by remember { mutableStateOf<(() -> Unit)?>(null) }
     LaunchedEffect(store, imports) {
+        val retryRequests = Channel<Unit>()
         while (true) {
             val (entries, acknowledge) = imports.next()
-            retry = null
-            try {
-                val captures = entries.map { Capture(it.id, it.text, classifyCapture(it.text), it.createdAt) }
-                importHandoffCaptures(captures, store) { id ->
+            val captures = entries.map { Capture(it.id, it.text, classifyCapture(it.text), it.createdAt) }
+            importHandoffCapturesWithRetry(
+                captures, store,
+                acknowledge = { id ->
                     refresh++
                     acknowledge(id)
-                }
-                failed = false
-                ready = true
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                },
+            ) {
                 failed = true
-                retry = { imports.submit(entries, acknowledge) }
+                retry = { retryRequests.trySend(Unit) }
+                retryRequests.receive()
+                retry = null
             }
+            failed = false
+            ready = true
         }
     }
     when {
         ready -> Column {
             if (failed) {
                 Text("Could not import shared captures.")
-                Button(onClick = { retry?.invoke() }) { Text("Retry") }
+                retry?.let { action -> Button(onClick = action) { Text("Retry") } }
             }
             App(store, externalRefresh = refresh)
         }
         failed -> Column {
             Text("Could not import shared captures.")
-            Button(onClick = { retry?.invoke() }) { Text("Retry") }
+            retry?.let { action -> Button(onClick = action) { Text("Retry") } }
             Button(onClick = { ready = true }) { Text("Open Stash without importing") }
         }
         else -> Text("Importing shared captures…")

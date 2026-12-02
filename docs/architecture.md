@@ -124,6 +124,8 @@ If a staged envelope encounters a corrupt published file with the same ID, recov
 
 Import runs at startup and whenever the containing app returns to the foreground. The existing controller stays mounted, serializes queue snapshots, and refreshes the current Inbox query after committed imports, preserving the draft and navigation state. Failed reads and writes keep their queue entries and offer retry; replay uses the same IDs. The extension accepts text and URL providers, including attributed text and UTF-8 data, joining separate attachments with newlines; files and other types are rejected. The sample bundle and App Group identifiers require a matching developer team and entitlements for a physical device. File and directory `fsync` plus simulator tests are not proof of power-loss durability or locked-device behavior; physical-device signing, locked-device behavior, real I/O fault injection, concurrent process interruption, and capture latency remain unverified.
 
+A failed database import remains the active batch until the user retries successfully. Later foreground snapshots wait behind it, so a subsequent empty or successful snapshot cannot hide the failure or remove its retry action. The app can still be opened without importing, and restarting reloads the durable queue.
+
 The iOS Share Extension retries provider reads after transient failures and retries storage using the same envelope after it has been created. Its controller is compiled by the handoff Swift package as well as the extension so simulator tests can exercise retry behavior without a host app; successful handoff still requires a durable queue write.
 
 ## Inbox ordering
