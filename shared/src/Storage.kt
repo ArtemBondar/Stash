@@ -64,7 +64,7 @@ data class CollectionRename(@PrimaryKey(autoGenerate = true) val sequence: Long 
 
 @Entity
 data class TagRow(@PrimaryKey val id: String, val name: String, val profile: String)
-@Entity(indices = [Index(value = ["id"], unique = true)])
+@Entity(indices = [Index(value = ["id"], unique = true), Index(value = ["profile", "itemId", "tagId", "sequence"])])
 data class TagMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val tagId: String, val profile: String, val present: Boolean)
 
 val MIGRATION_8_9 = object : Migration(8, 9) {
@@ -72,6 +72,7 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         connection.execSQL("CREATE TABLE IF NOT EXISTS `TagRow` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `profile` TEXT NOT NULL, PRIMARY KEY(`id`))")
         connection.execSQL("CREATE TABLE IF NOT EXISTS `TagMutation` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `itemId` TEXT NOT NULL, `tagId` TEXT NOT NULL, `profile` TEXT NOT NULL, `present` INTEGER NOT NULL)")
         connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_TagMutation_id` ON `TagMutation` (`id`)")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_TagMutation_profile_itemId_tagId_sequence` ON `TagMutation` (`profile`, `itemId`, `tagId`, `sequence`)")
     }
 }
 

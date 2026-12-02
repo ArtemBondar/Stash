@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 9,
-    "identityHash": "647e6d8877b200347d2b61632488aaa9",
+    "identityHash": "e89aca487b6d90d4cc3c7da314b55f30",
     "entities": [
       {
         "tableName": "CaptureRow",
@@ -684,13 +684,25 @@
             ],
             "orders": [],
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_TagMutation_id` ON `${TABLE_NAME}` (`id`)"
+          },
+          {
+            "name": "index_TagMutation_profile_itemId_tagId_sequence",
+            "unique": false,
+            "columnNames": [
+              "profile",
+              "itemId",
+              "tagId",
+              "sequence"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_TagMutation_profile_itemId_tagId_sequence` ON `${TABLE_NAME}` (`profile`, `itemId`, `tagId`, `sequence`)"
           }
         ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '647e6d8877b200347d2b61632488aaa9')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e89aca487b6d90d4cc3c7da314b55f30')"
     ]
   }
 }
