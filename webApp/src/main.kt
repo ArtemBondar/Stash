@@ -68,6 +68,8 @@ private external fun offlineStatus(ok: (String) -> Unit, fail: (String) -> Unit)
 private external fun persist(ok: (String) -> Unit, fail: (String) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashExport().then(() => ok('Export downloaded.'), e => fail(String(e)))")
 private external fun export(ok: (String) -> Unit, fail: (String) -> Unit)
+@JsFun("(ok, fail) => globalThis.stashExportMarkdown().then(() => ok('Markdown export downloaded.'), e => fail(String(e)))")
+private external fun exportMarkdown(ok: (String) -> Unit, fail: (String) -> Unit)
 
 // JavaScript exceptions do not cross the Wasm boundary as Kotlin exceptions.
 @JsFun("(url) => { try { window.open(url, '_blank', 'noopener,noreferrer'); return true; } catch (_) { return false; } }")
@@ -81,8 +83,10 @@ fun main() {
         var offline by remember { mutableStateOf("Preparing offline app…") }
         LaunchedEffect(Unit) { offlineStatus({ offline = it }, { offline = it }) }
         Column(Modifier.fillMaxSize()) {
-            Row { Button(onClick = { persist({ status = it }, { status = it }) }) { Text("Protect storage") }
-                Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export") } }
+            Button(onClick = { persist({ status = it }, { status = it }) }) { Text("Protect storage") }
+            Row { Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export JSON") }
+                Button(onClick = { exportMarkdown({ status = it }, { status = "Export failed: $it" }) }) { Text("Export Markdown") } }
+            Text("JSON includes pending changes; Markdown contains item state and original text.", Modifier.padding(horizontal = 16.dp))
             Text(status, Modifier.padding(horizontal = 16.dp))
             Text(offline, Modifier.padding(horizontal = 16.dp))
             App(store, openLink = ::openLink)

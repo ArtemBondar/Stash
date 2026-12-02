@@ -68,7 +68,17 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (openLinkOnly) {
+  if (process.argv.includes('--markdown-only')) {
+    await send('Network.enable');
+    await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
+    await evaluate(`globalThis.exportedBlob = null; URL.createObjectURL = blob => { globalThis.exportedBlob = blob; return 'blob:test'; }; URL.revokeObjectURL = () => {}; HTMLAnchorElement.prototype.click = function() { globalThis.exportedFilename = this.download; };`);
+    await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Export Markdown');
+    await until(() => evaluate(`globalThis.exportedBlob !== null`), 'Markdown download');
+    assert.equal(await evaluate(`globalThis.exportedFilename`), 'stash-export.md');
+    assert.match(await evaluate(`globalThis.exportedBlob.text()`), /legacy item/);
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Markdown export downloaded.'), 'Markdown export status');
+    console.log('PASS: Markdown export control downloads local items while offline');
+  } else if (openLinkOnly) {
     await evaluate(`stashCapture('link', 'https://example.invalid/a?x=1', 'LINK', 9999999999999, 'local')`);
     await send('Page.navigate', {url});
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Open link'), 'open link control');

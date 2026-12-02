@@ -155,3 +155,5 @@ Read Later is a reversible local item state with its own navigation destination.
 Archive and restore are available locally from item actions and the Archive destination. Archived items leave Inbox, Favorites, and Read Later; restoring preserves their earlier marks. State and pending mutations are durable offline on native and web. Cross-device synchronization remains planned.
 
 Items can be moved to Trash and restored offline. Restoration returns an archived item to Archive and retains its existing marks. Permanent deletion and cross-device synchronization remain future work.
+
+The web app can export its local items as Markdown, including archived and trashed items and their state. Each section includes an exact JSON record alongside readable text; use JSON export for pending mutation queues. Run `node webApp/test/markdown-export.mjs` for formatter and failure checks, and after a web build run `node webApp/test/browser.mjs --markdown-only` for the browser control. Native and import support for Markdown remain future work.

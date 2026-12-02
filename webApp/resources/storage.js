@@ -247,6 +247,33 @@ globalThis.stashExport = async () => {
     tx.onabort = () => reject(tx.error || new Error('Export was aborted.'));
   });
 };
+// Markdown includes a readable copy and JSON metadata for exact text recovery.
+globalThis.stashExportMarkdown = async () => {
+  const db = await openDatabase();
+  const tx = db.transaction(['items'], 'readonly');
+  const items = tx.objectStore('items').getAll();
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => {
+      try {
+        const sections = items.result.filter(item => item.profile === 'local').map(item => {
+          const record = {id: item.id, text: item.text, kind: item.kind, createdAt: item.createdAt,
+            favorite: !!item.favorite, readLater: !!item.readLater, archived: !!item.archived, trashed: !!item.trashed};
+          let longest = 2;
+          for (const match of item.text.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
+          const fence = '`'.repeat(longest + 1);
+          return `## Item\n\n${fence}text\n${item.text}\n${fence}\n\nExact record (JSON):\n\n${fence}json\n${JSON.stringify(record)}\n${fence}\n`;
+        });
+        const blob = new Blob(['# Stash export\n\n', ...sections], {type: 'text/markdown;charset=utf-8'});
+        const url = URL.createObjectURL(blob);
+        try {
+          const link = document.createElement('a'); link.href = url; link.download = 'stash-export.md'; link.click();
+        } finally { URL.revokeObjectURL(url); }
+        resolve();
+      } catch (error) { reject(error); }
+    };
+    tx.onabort = () => reject(tx.error || new Error('Export was aborted.'));
+  });
+};
 globalThis.stashOfflineStatus = (ok, fail) => {
   if (!('serviceWorker' in navigator)) { fail('Offline reopening is unavailable in this browser.'); return; }
   const success = () => ok('Offline app ready.');

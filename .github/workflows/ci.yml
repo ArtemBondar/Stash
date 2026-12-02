@@ -34,6 +34,8 @@ jobs:
           key: linux-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', '**/module.yaml') }}
           restore-keys: |
             linux-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Test Markdown export
+        run: node webApp/test/markdown-export.mjs
       - run: ./kotlin test -p jvm
       - run: ./kotlin build -p android
       - name: Upload Android debug APK
