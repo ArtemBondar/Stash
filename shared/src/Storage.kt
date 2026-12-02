@@ -156,6 +156,47 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
 
 @Dao
 abstract class CaptureDao {
+    @Query("SELECT * FROM CaptureRow WHERE profile = :profile") abstract suspend fun exportCaptures(profile: String): List<CaptureRow>
+    @Query("SELECT * FROM OutboxEntry WHERE profile = :profile") abstract suspend fun exportOutbox(profile: String): List<OutboxEntry>
+    @Query("SELECT * FROM FavoriteRow WHERE itemId IN (SELECT id FROM CaptureRow WHERE profile = :profile)") abstract suspend fun exportFavorites(profile: String): List<FavoriteRow>
+    @Query("SELECT * FROM FavoriteMutation WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportFavoriteMutations(profile: String): List<FavoriteMutation>
+    @Query("SELECT * FROM ReadLaterRow WHERE itemId IN (SELECT id FROM CaptureRow WHERE profile = :profile)") abstract suspend fun exportReadLaters(profile: String): List<ReadLaterRow>
+    @Query("SELECT * FROM ReadLaterMutation WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportReadLaterMutations(profile: String): List<ReadLaterMutation>
+    @Query("SELECT * FROM ArchivedRow WHERE itemId IN (SELECT id FROM CaptureRow WHERE profile = :profile)") abstract suspend fun exportArchivedStates(profile: String): List<ArchivedRow>
+    @Query("SELECT * FROM ArchivedMutation WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportArchivedMutations(profile: String): List<ArchivedMutation>
+    @Query("SELECT * FROM TrashedRow WHERE itemId IN (SELECT id FROM CaptureRow WHERE profile = :profile)") abstract suspend fun exportTrashedStates(profile: String): List<TrashedRow>
+    @Query("SELECT * FROM TrashedMutation WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportTrashedMutations(profile: String): List<TrashedMutation>
+    @Query("SELECT * FROM CollectionRow WHERE profile = :profile") abstract suspend fun exportCollections(profile: String): List<CollectionRow>
+    @Query("SELECT * FROM CollectionAssignment WHERE itemId IN (SELECT id FROM CaptureRow WHERE profile = :profile)") abstract suspend fun exportCollectionAssignments(profile: String): List<CollectionAssignment>
+    @Query("SELECT * FROM CollectionMutation WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportCollectionMutations(profile: String): List<CollectionMutation>
+    @Query("SELECT * FROM CollectionDeletion WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportCollectionDeletions(profile: String): List<CollectionDeletion>
+    @Query("SELECT * FROM CollectionRename WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportCollectionRenames(profile: String): List<CollectionRename>
+    @Query("SELECT * FROM TagRow WHERE profile = :profile") abstract suspend fun exportTags(profile: String): List<TagRow>
+    @Query("SELECT * FROM TagMutation WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportTagMutations(profile: String): List<TagMutation>
+    @Query("SELECT * FROM TagRename WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportTagRenames(profile: String): List<TagRename>
+    @Query("SELECT * FROM TagDeletion WHERE profile = :profile ORDER BY sequence") abstract suspend fun exportTagDeletions(profile: String): List<TagDeletion>
+    @Transaction
+    open suspend fun exportSnapshot(profile: String = LOCAL_PROFILE) = NativeExportSnapshot(
+        captures = exportCaptures(profile),
+        outbox = exportOutbox(profile),
+        favorites = exportFavorites(profile),
+        favoriteMutations = exportFavoriteMutations(profile),
+        readLaters = exportReadLaters(profile),
+        readLaterMutations = exportReadLaterMutations(profile),
+        archivedStates = exportArchivedStates(profile),
+        archivedMutations = exportArchivedMutations(profile),
+        trashedStates = exportTrashedStates(profile),
+        trashedMutations = exportTrashedMutations(profile),
+        collections = exportCollections(profile),
+        collectionAssignments = exportCollectionAssignments(profile),
+        collectionMutations = exportCollectionMutations(profile),
+        collectionDeletions = exportCollectionDeletions(profile),
+        collectionRenames = exportCollectionRenames(profile),
+        tags = exportTags(profile),
+        tagMutations = exportTagMutations(profile),
+        tagRenames = exportTagRenames(profile),
+        tagDeletions = exportTagDeletions(profile),
+    )
     @Query("SELECT * FROM CaptureRow WHERE profile = :profile ORDER BY createdAt DESC, id DESC")
     abstract suspend fun rows(profile: String = LOCAL_PROFILE): List<CaptureRow>
     @Query("SELECT * FROM CaptureRow WHERE id = :id")
@@ -363,6 +404,7 @@ abstract class CaptureDao {
 }
 
 class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
+    suspend fun exportJson(): String = withContext(Dispatchers.Default) { database.dao().exportSnapshot().toJson() }
     override suspend fun items(query: String): List<Capture> = withContext(Dispatchers.Default) {
         val dao = database.dao()
         val favorites = dao.favorites().associate { it.itemId to it.favorite }

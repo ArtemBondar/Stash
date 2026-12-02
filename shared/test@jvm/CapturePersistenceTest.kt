@@ -5,12 +5,51 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class CapturePersistenceTest {
+    @Test fun exportIncludesOfflineChangesAndAllItemsButNotOtherProfiles() = runBlocking {
+        val directory = Files.createTempDirectory("stash-export")
+        val db = Room.databaseBuilder<StashDatabase>(directory.resolve("stash.db").toString()).setDriver(BundledSQLiteDriver()).build()
+        try {
+            val store = RoomCaptureStore(db)
+            store.capture(Capture("archived", "quote \" and newline\n🌍", CaptureKind.NOTE, 1))
+            store.capture(Capture("trashed", "saved", CaptureKind.NOTE, 2))
+            store.setArchived("archived", true, "archive-mutation")
+            store.setTrashed("trashed", true, "trash-mutation")
+            store.createTag("tag", "Work")
+            store.setTag("archived", "tag", true, "tag-mutation")
+            store.renameTag("tag", "Renamed", "tag-rename")
+            store.deleteTag("tag", "tag-delete")
+            store.createCollection("collection", "Ideas")
+            store.setCollection("archived", "collection", "collection-assign")
+            store.renameCollection("collection", "Ideas 2", "collection-rename")
+            store.deleteCollection("collection", "collection-delete")
+            db.dao().insertTag(TagRow("foreign", "private foreign", "other"))
+            val snapshot = db.dao().exportSnapshot()
+            assertEquals(setOf("archived", "trashed"), snapshot.captures.map { it.id }.toSet())
+            assertEquals(2, snapshot.outbox.size)
+            assertEquals(listOf("archive-mutation"), snapshot.archivedMutations.map { it.id })
+            assertEquals(listOf("trash-mutation"), snapshot.trashedMutations.map { it.id })
+            assertEquals(listOf("tag-mutation"), snapshot.tagMutations.map { it.id })
+            assertEquals(listOf("tag"), snapshot.tags.map { it.id })
+            assertEquals(listOf("tag-rename"), snapshot.tagRenames.map { it.id })
+            assertEquals(listOf("tag-delete"), snapshot.tagDeletions.map { it.id })
+            assertEquals(listOf("collection-assign"), snapshot.collectionMutations.map { it.id })
+            assertEquals(listOf("collection-rename"), snapshot.collectionRenames.map { it.id })
+            assertEquals(listOf("collection-delete"), snapshot.collectionDeletions.map { it.id })
+            val tables = Json.parseToJsonElement(store.exportJson()).jsonObject.getValue("tables").jsonObject
+            val captures = tables.getValue("CaptureRow").jsonArray
+            assertEquals("quote \" and newline\n🌍", captures.single { it.jsonObject.getValue("id").jsonPrimitive.content == "archived" }.jsonObject.getValue("text").jsonPrimitive.content)
+            assertEquals(2, tables.getValue("OutboxEntry").jsonArray.size)
+            assertEquals("tag-mutation", tables.getValue("TagMutation").jsonArray.single().jsonObject.getValue("id").jsonPrimitive.content)
+        } finally { db.close(); directory.toFile().deleteRecursively() }
+    }
+
     @Test fun deletingTagPreservesItemsAndOtherTagsAcrossReopen() = runBlocking {
         val directory = Files.createTempDirectory("stash-tag-delete")
         val path = directory.resolve("stash.db").toString()

@@ -3,6 +3,41 @@ import XCTest
 @testable import StashHandoff
 
 final class HandoffQueueTests: XCTestCase {
+    func testRecoverySnapshotPreservesRawPendingAndQuarantinedBytes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let contents = ["item-unknown": Data("{\"version\":99}".utf8), ".stage-partial": Data([0xff, 0x00]), ".quarantine-bad": Data("broken".utf8)]
+        for (name, data) in contents { try data.write(to: root.appendingPathComponent(name)) }
+        let snapshot = try HandoffQueue(root: root).recoverySnapshot()
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: snapshot.map { ($0.name, $0.bytes) }), contents)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("item-unknown")), contents["item-unknown"])
+    }
+
+    func testRecoveryDocumentCombinesDatabaseAndRawFiles() throws {
+        let database = "{\"format\":\"stash-native-export\",\"version\":1,\"tables\":{}}"
+        let queue = "[{\"name\":\".quarantine-x\",\"bytes\":\"/wA=\"}]"
+        let data = try RecoveryExport.document(databaseJSON: database, handoffJSON: queue)
+        let document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(document["format"] as? String, "stash-native-export")
+        let files = try XCTUnwrap(document["handoffFiles"] as? [[String: String]])
+        XCTAssertEqual(files.first?["name"], ".quarantine-x")
+        XCTAssertEqual(Data(base64Encoded: try XCTUnwrap(files.first?["bytes"])), Data([0xff, 0]))
+        XCTAssertThrowsError(try RecoveryExport.document(databaseJSON: "not json", handoffJSON: queue))
+    }
+
+    func testRecoverySnapshotSurvivesAcknowledgementAfterSnapshot() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = HandoffQueue(root: root)
+        let entry = HandoffEnvelope(id: UUID(), text: "offline", createdAt: 123)
+        try queue.publish(entry)
+        let snapshot = try queue.recoverySnapshot()
+        try queue.acknowledge(entry)
+        XCTAssertTrue(try queue.recoverySnapshot().isEmpty)
+        XCTAssertEqual(try JSONDecoder().decode(HandoffEnvelope.self, from: XCTUnwrap(snapshot.first).bytes), entry)
+    }
+
     func testUnsupportedVersionRemainsAvailableForANewerApp() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -3,6 +3,7 @@ package org.example.stash
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUUID
@@ -51,6 +52,12 @@ class CapturePersistenceIosTest {
             assertEquals(emptyList(), RoomCaptureStore(reopened).collections())
             assertEquals(1, reopened.dao().collectionDeletions().size)
             assertEquals(1, reopened.dao().collectionRenames().size)
+            val exported = Json.parseToJsonElement(RoomCaptureStore(reopened).exportJson()).jsonObject
+            val tables = exported.getValue("tables").jsonObject
+            assertEquals(listOf("id"), tables.getValue("CaptureRow").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
+            assertEquals(listOf("tag-deletion"), tables.getValue("TagDeletion").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
+            assertEquals(listOf("delete-id"), tables.getValue("CollectionDeletion").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
+            assertEquals(1, tables.getValue("OutboxEntry").jsonArray.size)
             RoomCaptureStore(reopened).deleteCollection("reading", "delete-id")
         } finally {
             reopened.close()
