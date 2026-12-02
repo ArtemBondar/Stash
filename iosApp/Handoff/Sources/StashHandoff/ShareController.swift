@@ -63,16 +63,28 @@ final class ShareController: UIViewController {
             readValues = Array(repeating: nil, count: supported.count)
         }
         let group = DispatchGroup()
+        var containsFile = false
         for (index, provider) in supported.enumerated() where readValues[index] == nil {
             group.enter()
             let type = provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) ? UTType.text.identifier : UTType.url.identifier
             loadProvider(provider, type) { [weak self] value, error in
                 let text = error == nil ? sharedText(from: value) : nil
-                DispatchQueue.main.async { self?.readValues[index] = text; group.leave() }
+                let isFile = error == nil && (value as? URL)?.isFileURL == true
+                DispatchQueue.main.async {
+                    containsFile = containsFile || isFile
+                    self?.readValues[index] = text
+                    group.leave()
+                }
             }
         }
         group.notify(queue: .main) { [weak self] in
             guard let self, !self.cancelled else { return }
+            if containsFile {
+                self.status.text = "Files cannot be saved to Stash yet."
+                self.done.setTitle("Done", for: .normal)
+                self.done.isHidden = false
+                return
+            }
             guard self.readValues.allSatisfy({ $0 != nil }) else {
                 self.status.text = "Could not read shared content. Please retry."
                 self.retry.isHidden = false

@@ -1,5 +1,7 @@
 # Compatibility and CLI evidence
 
+**iOS shared file URLs:** Regression tests failed before the fix when a mixed share published a temporary file URL. The full Swift handoff suite passed afterward on the iPhone 17 Pro iOS 26.5 simulator (15 tests), and an unsigned `./kotlin build -m iosApp` passed. Logs: `/private/tmp/stash-ios-file-url-red.log`, `/private/tmp/stash-ios-file-url-final.log`, and `/private/tmp/stash-ios-file-url-build.log`. Real third-party providers and physical devices remain unverified.
+
 **iOS import retry ordering:** A regression failed before retry handling was added. The final shared suite passed on JVM (21 tests) and iOS simulator (16 tests), including retry ordering and cancellation. An unsigned `./kotlin build -m iosApp` passed on retry; the first attempt stalled during native app compilation and was interrupted. Logs: `/private/tmp/stash-ios-import-red.log`, `/private/tmp/stash-ios-import-jvm-final.log`, `/private/tmp/stash-ios-import-simulator.log`, and `/private/tmp/stash-ios-import-build-retry.log`. The tests exercise the import loop rather than the containing app's visible controls.
 
 **iOS multi-attachment retry:** A regression test failed before the fix when a previously read provider returned changed content on retry. The complete Swift handoff suite then passed on the iPhone 17 Pro iOS 26.5 simulator (14 tests). Logs: `/private/tmp/stash-ios-retry-red.log` and `/private/tmp/stash-ios-retry-green.log`. Real third-party providers and physical-device behavior remain unverified.
