@@ -3,7 +3,7 @@ let databasePromise;
 function openDatabase() {
   if (databasePromise) return databasePromise;
   databasePromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open('stash', 10);
+    const request = indexedDB.open('stash', 11);
     let blocked = false;
     request.onupgradeneeded = event => {
       if (event.oldVersion < 1) {
@@ -48,6 +48,11 @@ function openDatabase() {
       if (event.oldVersion < 10) {
         const renames = request.result.createObjectStore('tagRenames', {keyPath:'sequence', autoIncrement:true});
         renames.createIndex('id', 'id', {unique:true});
+      }
+      if (event.oldVersion < 11) {
+        const deletions = request.result.createObjectStore('tagDeletions', {keyPath:'sequence', autoIncrement:true});
+        deletions.createIndex('id', 'id', {unique:true});
+        deletions.createIndex('profileTag', ['profile', 'tagId'], {unique:true});
       }
     };
     request.onsuccess = () => {
@@ -273,12 +278,36 @@ globalThis.stashCreateTag = async (id, name) => {
     tx.onerror = () => {};
   });
 };
+globalThis.stashDeleteTag = async (id, mutationId) => {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    let tx;
+    try { tx = db.transaction(['tags', 'tagDeletions'], 'readwrite', {durability:'strict'}); } catch (error) { reject(error); return; }
+    if (tx.durability !== 'strict') { tx.abort(); reject(new Error('Strict durability unavailable.')); return; }
+    let failure;
+    const deletions = tx.objectStore('tagDeletions'), previous = deletions.index('id').get(mutationId);
+    previous.onsuccess = () => {
+      if (previous.result) {
+        if (previous.result.tagId !== id || previous.result.profile !== 'local') { failure = new Error('Mutation ID conflict.'); tx.abort(); }
+        return;
+      }
+      const tag = tx.objectStore('tags').get(id), deleted = deletions.index('profileTag').get(['local', id]);
+      deleted.onsuccess = () => {
+        if (!tag.result || tag.result.profile !== 'local' || deleted.result) { failure = new Error('Tag not found.'); tx.abort(); return; }
+        deletions.add({id:mutationId, tagId:id, profile:'local'});
+      };
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure || tx.error || new Error('Delete was aborted.'));
+    tx.onerror = () => {};
+  });
+};
 globalThis.stashRenameTag = async (id, name, mutationId) => {
   if (!name.trim()) throw new Error('Enter a tag name.');
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     let tx;
-    try { tx = db.transaction(['tags', 'tagRenames'], 'readwrite', {durability:'strict'}); } catch (error) { reject(error); return; }
+    try { tx = db.transaction(['tags', 'tagRenames', 'tagDeletions'], 'readwrite', {durability:'strict'}); } catch (error) { reject(error); return; }
     if (tx.durability !== 'strict') { tx.abort(); reject(new Error('Strict durability unavailable.')); return; }
     let failure;
     const renames = tx.objectStore('tagRenames'), previous = renames.index('id').get(mutationId);
@@ -288,9 +317,9 @@ globalThis.stashRenameTag = async (id, name, mutationId) => {
         if (r.tagId !== id || r.name !== name || r.profile !== 'local') { failure = new Error('Mutation ID conflict.'); tx.abort(); }
         return;
       }
-      const tag = tx.objectStore('tags').get(id);
-      tag.onsuccess = () => {
-        if (!tag.result || tag.result.profile !== 'local') { failure = new Error('Tag not found.'); tx.abort(); return; }
+      const tag = tx.objectStore('tags').get(id), deleted = tx.objectStore('tagDeletions').index('profileTag').get(['local', id]);
+      deleted.onsuccess = () => {
+        if (!tag.result || tag.result.profile !== 'local' || deleted.result) { failure = new Error('Tag not found.'); tx.abort(); return; }
         renames.add({id:mutationId, tagId:id, profile:'local', name});
       };
     };
@@ -303,7 +332,7 @@ globalThis.stashSetTag = async (itemId, tagId, present, mutationId) => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     let tx;
-    try { tx = db.transaction(['items', 'tags', 'tagMutations'], 'readwrite', {durability:'strict'}); } catch (error) { reject(error); return; }
+    try { tx = db.transaction(['items', 'tags', 'tagMutations', 'tagDeletions'], 'readwrite', {durability:'strict'}); } catch (error) { reject(error); return; }
     if (tx.durability !== 'strict') { tx.abort(); reject(new Error('Strict durability unavailable.')); return; }
     let failure;
     const mutations = tx.objectStore('tagMutations'), previous = mutations.index('id').get(mutationId);
@@ -313,9 +342,9 @@ globalThis.stashSetTag = async (itemId, tagId, present, mutationId) => {
         if (m.itemId !== itemId || m.tagId !== tagId || m.present !== present || m.profile !== 'local') { failure = new Error('Mutation ID conflict.'); tx.abort(); }
         return;
       }
-      const item = tx.objectStore('items').get(itemId), tag = tx.objectStore('tags').get(tagId);
-      tag.onsuccess = () => {
-        if (!item.result || item.result.profile !== 'local' || !tag.result || tag.result.profile !== 'local') { failure = new Error('Item or tag not found.'); tx.abort(); return; }
+      const item = tx.objectStore('items').get(itemId), tag = tx.objectStore('tags').get(tagId), deleted = tx.objectStore('tagDeletions').index('profileTag').get(['local', tagId]);
+      deleted.onsuccess = () => {
+        if (!item.result || item.result.profile !== 'local' || !tag.result || tag.result.profile !== 'local' || deleted.result) { failure = new Error('Item or tag not found.'); tx.abort(); return; }
         mutations.add({id:mutationId, itemId, tagId, profile:'local', present});
       };
     };
@@ -443,11 +472,11 @@ globalThis.stashItems = async () => {
 globalThis.stashTags = async () => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['tags', 'tagRenames']), request = tx.objectStore('tags').getAll(), renames = tx.objectStore('tagRenames').getAll();
+    const tx = db.transaction(['tags', 'tagRenames', 'tagDeletions']), request = tx.objectStore('tags').getAll(), renames = tx.objectStore('tagRenames').getAll(), deletions = tx.objectStore('tagDeletions').getAll();
     tx.oncomplete = () => {
       const latest = new Map();
       for (const r of renames.result) if (r.profile === 'local') latest.set(r.tagId, r.name);
-      resolve(request.result.filter(t => t.profile === 'local').map(t => ({...t, name:latest.get(t.id) ?? t.name})).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(t => [encode(t.id), encode(t.name)].join('\t')).join('\n'));
+      resolve(request.result.filter(t => t.profile === 'local' && !deletions.result.some(d => d.profile === t.profile && d.tagId === t.id)).map(t => ({...t, name:latest.get(t.id) ?? t.name})).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(t => [encode(t.id), encode(t.name)].join('\t')).join('\n'));
     };
     tx.onabort = () => reject(tx.error || new Error('Read was aborted.'));
   });
@@ -455,7 +484,7 @@ globalThis.stashTags = async () => {
 globalThis.stashItemTags = async () => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction('tagMutations'), request = tx.objectStore('tagMutations').getAll();
+    const tx = db.transaction(['tagMutations', 'tagDeletions']), request = tx.objectStore('tagMutations').getAll(), deletions = tx.objectStore('tagDeletions').getAll();
     tx.oncomplete = () => {
       const latest = new Map();
       for (const m of request.result) if (m.profile === 'local') {
@@ -463,7 +492,7 @@ globalThis.stashItemTags = async () => {
         latest.get(m.itemId).set(m.tagId, m.present);
       }
       const rows = [];
-      for (const [itemId, tags] of latest) for (const [tagId, present] of tags) if (present) rows.push([encode(itemId), encode(tagId)].join('\t'));
+      for (const [itemId, tags] of latest) for (const [tagId, present] of tags) if (present && !deletions.result.some(d => d.profile === 'local' && d.tagId === tagId)) rows.push([encode(itemId), encode(tagId)].join('\t'));
       resolve(rows.join('\n'));
     };
     tx.onabort = () => reject(tx.error || new Error('Read was aborted.'));
@@ -486,7 +515,7 @@ globalThis.stashPersist = (ok, fail) => {
 };
 globalThis.stashExport = async () => {
   const db = await openDatabase();
-  const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations', 'archivedMutations', 'trashedMutations', 'collections', 'collectionMutations', 'collectionDeletions', 'collectionRenames', 'tags', 'tagMutations', 'tagRenames'], 'readonly');
+  const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations', 'archivedMutations', 'trashedMutations', 'collections', 'collectionMutations', 'collectionDeletions', 'collectionRenames', 'tags', 'tagMutations', 'tagRenames', 'tagDeletions'], 'readonly');
   const items = tx.objectStore('items').getAll();
   const outbox = tx.objectStore('outbox').getAll();
   const favoriteMutations = tx.objectStore('favoriteMutations').getAll();
@@ -500,9 +529,10 @@ globalThis.stashExport = async () => {
   const tags = tx.objectStore('tags').getAll();
   const tagMutations = tx.objectStore('tagMutations').getAll();
   const tagRenames = tx.objectStore('tagRenames').getAll();
+  const tagDeletions = tx.objectStore('tagDeletions').getAll();
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => {
-      const blob = new Blob([JSON.stringify({version: 10, items: items.result, outbox: outbox.result, favoriteMutations: favoriteMutations.result, readLaterMutations: readLaterMutations.result, archivedMutations: archivedMutations.result, trashedMutations: trashedMutations.result, collections: collections.result, collectionMutations: collectionMutations.result, collectionDeletions: collectionDeletions.result, collectionRenames: collectionRenames.result, tags: tags.result, tagMutations: tagMutations.result, tagRenames: tagRenames.result}, null, 2)], {type: 'application/json'});
+      const blob = new Blob([JSON.stringify({version: 11, items: items.result, outbox: outbox.result, favoriteMutations: favoriteMutations.result, readLaterMutations: readLaterMutations.result, archivedMutations: archivedMutations.result, trashedMutations: trashedMutations.result, collections: collections.result, collectionMutations: collectionMutations.result, collectionDeletions: collectionDeletions.result, collectionRenames: collectionRenames.result, tags: tags.result, tagMutations: tagMutations.result, tagRenames: tagRenames.result, tagDeletions: tagDeletions.result}, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'stash-export.json'; link.click();
       URL.revokeObjectURL(url); resolve();

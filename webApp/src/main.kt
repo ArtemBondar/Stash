@@ -27,6 +27,8 @@ private external fun setReadLater(id: String, readLater: Boolean, mutationId: St
 private external fun setArchived(id: String, archived: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, trashed, mutationId, ok, fail) => globalThis.stashSetTrashed(id, trashed, mutationId).then(() => ok(), e => fail(String(e)))")
 private external fun setTrashed(id: String, trashed: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(id, mutation, ok, fail) => globalThis.stashDeleteTag(id, mutation).then(() => ok(), e => fail(String(e)))")
+private external fun deleteTag(id: String, mutation: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, name, mutation, ok, fail) => globalThis.stashRenameTag(id, name, mutation).then(() => ok(), e => fail(String(e)))")
 private external fun renameTag(id: String, name: String, mutation: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, name, ok, fail) => globalThis.stashCreateTag(id, name).then(() => ok(), e => fail(String(e)))")
@@ -60,6 +62,7 @@ private class BrowserStore : CaptureStore {
         val data = suspendCoroutine<String> { c -> readItemTags({ c.resume(it) }, { c.resumeWithException(IllegalStateException(it)) }) }
         return if (data.isEmpty()) emptyList() else data.split("\n").map { row -> row.split("\t").let { ItemTag(decode(it[0]), decode(it[1])) } }
     }
+    override suspend fun deleteTag(id: String, mutationId: String): Unit = suspendCoroutine { c -> deleteTag(id, mutationId, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) }) }
     override suspend fun renameTag(id: String, name: String, mutationId: String): Unit = suspendCoroutine { c -> renameTag(id, name, mutationId, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) }) }
     override suspend fun createTag(id: String, name: String): Unit = suspendCoroutine { c -> createTag(id, name, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) }) }
     override suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String): Unit = suspendCoroutine { c -> setTag(itemId, tagId, present, mutationId, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) }) }

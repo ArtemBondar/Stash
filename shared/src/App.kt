@@ -80,6 +80,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     var tagName by remember { mutableStateOf("") }
     var pendingTagId by remember { mutableStateOf<String?>(null) }
     var pendingTagMutation by remember { mutableStateOf<Pair<Triple<String, String, Boolean>, String>?>(null) }
+    var pendingTagDeletion by remember { mutableStateOf<Pair<StashTag, String>?>(null) }
     var pendingTagRename by remember { mutableStateOf<StashTag?>(null) }
     var tagRenameName by remember { mutableStateOf("") }
     var tagRenameMutationId by remember { mutableStateOf<String?>(null) }
@@ -351,6 +352,23 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             } finally { tagSaving = false }
         }
     }
+    val deleteTag: () -> Unit = delete@{
+        val pending = pendingTagDeletion ?: return@delete
+        if (tagSaving) return@delete
+        tagSaving = true
+        tagError = null
+        scope.launch {
+            try {
+                store.deleteTag(pending.first.id, pending.second)
+                if (pendingTagRename?.id == pending.first.id) pendingTagRename = null
+                if (selectedTag == pending.first.id) { selectedTag = null; selectedId = null }
+                pendingTagDeletion = null
+                generation.invalidate(); loading = true; refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                tagError = "Could not delete tag. Please try again."
+            } finally { tagSaving = false }
+        }
+    }
     val renameTag: () -> Unit = rename@{
         val tag = pendingTagRename ?: return@rename
         if (tagSaving) return@rename
@@ -384,6 +402,15 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             } finally { tagSaving = false }
         }
     }
+    pendingTagDeletion?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { if (!tagSaving) { pendingTagDeletion = null; tagError = null } },
+            title = { Text("Delete ${pending.first.name}?") },
+            text = { Text(tagError ?: "Items and their other tags will be kept.") },
+            confirmButton = { Button(onClick = deleteTag, enabled = !tagSaving) { Text("Delete tag") } },
+            dismissButton = { Button(onClick = { pendingTagDeletion = null; tagError = null }, enabled = !tagSaving) { Text("Cancel") } },
+        )
+    }
     pendingDeletion?.let { pending ->
         AlertDialog(
             onDismissRequest = { if (!collectionSaving) { pendingDeletion = null; collectionError = null } },
@@ -409,7 +436,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null)
                             CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() })
-                            TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null })
+                            TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }, { pendingTagDeletion = it to Uuid.random().toString(); tagError = null })
                             CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
@@ -436,7 +463,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
                         item { DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null) }
                         item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() }) }
-                        item { TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }) }
+                        item { TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }, { pendingTagDeletion = it to Uuid.random().toString(); tagError = null }) }
                         inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, tags, itemTags, tagSaving, toggleTag, openLink)
                     }
                 }
@@ -468,7 +495,7 @@ private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDe
 private fun TagNavigation(tags: List<StashTag>, selected: String?, onSelect: (String) -> Unit,
     name: String, onNameChange: (String) -> Unit, saving: Boolean, error: String?, onCreate: () -> Unit,
     onRename: (StashTag) -> Unit, pendingRename: StashTag?, renameName: String, onRenameName: (String) -> Unit,
-    onSaveRename: () -> Unit, onCancelRename: () -> Unit) {
+    onSaveRename: () -> Unit, onCancelRename: () -> Unit, onDelete: (StashTag) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
         Text("Tags", style = MaterialTheme.typography.titleLarge)
         tags.forEach { tag ->
@@ -479,6 +506,7 @@ private fun TagNavigation(tags: List<StashTag>, selected: String?, onSelect: (St
         }
         tags.find { it.id == selected }?.let { tag ->
             Button(onClick = { onRename(tag) }, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Rename ${tag.name}") }
+            Button(onClick = { onDelete(tag) }, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Delete ${tag.name}") }
         }
         if (pendingRename != null) {
             OutlinedTextField(value = renameName, onValueChange = onRenameName, label = { Text("New tag name") }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "New tag name" }, enabled = !saving)
