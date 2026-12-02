@@ -53,7 +53,7 @@ try {
   await send('Emulation.setDeviceMetricsOverride', {width:1000, height:800, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
-  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 5 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
+  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 6 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
   assert.equal(await evaluate(`(async () => { await stashSetReadLater('legacy', true, 'later-1'); await stashSetReadLater('legacy', true, 'later-1'); const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'readLaterMutations']); const item = tx.objectStore('items').get('legacy'); const mutations = tx.objectStore('readLaterMutations').getAll(); tx.oncomplete = () => resolve(item.result.readLater && mutations.result.length === 1); tx.onabort = reject; }); })()`), true);
   await evaluate(`stashSetReadLater('legacy', false, 'later-2')`);
   await until(() => evaluate("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)"), 'service worker activation');
@@ -68,7 +68,34 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (process.argv.includes('--markdown-only')) {
+  if (process.argv.includes('--collections-only')) {
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'migrated item');
+    await clickControl(n => n.role?.value === 'textbox');
+    await send('Input.insertText', {text:'Reading'});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Reading'), 'collection name draft');
+    await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Create collection');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Reading'), 'collection navigation');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Add to collection'), 'assignment control');
+    await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Add to collection');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Reading' && n.role?.value === 'button') && !(await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Add to collection'), 'collection menu');
+    await clickControl(n => n.name?.value === 'Reading' && n.role?.value === 'button');
+    await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items','collections','collectionMutations']); const item = tx.objectStore('items').get('legacy'), collections = tx.objectStore('collections').getAll(), mutations = tx.objectStore('collectionMutations').getAll(); tx.oncomplete = () => resolve(collections.result.length === 1 && item.result.collectionId === collections.result[0].id && mutations.result.length === 1); tx.onabort = reject; }); })()`), 'collection assignment');
+    await send('Network.enable');
+    await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
+    await send('Page.navigate', {url});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Collection: Reading' && n.role?.value === 'button'), 'offline assignment after reload');
+    await clickControl(n => n.name?.value === 'Reading' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'collection items');
+    await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Collection: Reading');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Remove from collection' && n.role?.value === 'button'), 'removal menu');
+    await clickControl(n => n.name?.value === 'Remove from collection' && n.role?.value === 'button');
+    await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const item = tx.objectStore('items').get('legacy'); tx.oncomplete = () => resolve(item.result.collectionId === null); tx.onabort = reject; }); })()`), 'collection removal');
+    await send('Page.navigate', {url});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Add to collection' && n.role?.value === 'button'), 'offline removal after reload');
+    await clickControl(n => n.name?.value === 'Reading' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'No items in Reading.'), 'removed from collection view');
+    console.log('PASS: create, navigate, assign and remove collection across offline reloads');
+  } else if (process.argv.includes('--markdown-only')) {
     await send('Network.enable');
     await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
     await evaluate(`globalThis.exportedBlob = null; URL.createObjectURL = blob => { globalThis.exportedBlob = blob; return 'blob:test'; }; URL.revokeObjectURL = () => {}; HTMLAnchorElement.prototype.click = function() { globalThis.exportedFilename = this.download; };`);

@@ -49,6 +49,22 @@ data class TrashedRow(@PrimaryKey val itemId: String, val trashed: Boolean)
 @Entity(indices = [Index(value = ["id"], unique = true)])
 data class TrashedMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val profile: String, val trashed: Boolean)
 
+@Entity
+data class CollectionRow(@PrimaryKey val id: String, val name: String, val profile: String)
+@Entity
+data class CollectionAssignment(@PrimaryKey val itemId: String, val collectionId: String?)
+@Entity(indices = [Index(value = ["id"], unique = true)])
+data class CollectionMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val profile: String, val collectionId: String?)
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `CollectionRow` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `profile` TEXT NOT NULL, PRIMARY KEY(`id`))")
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `CollectionAssignment` (`itemId` TEXT NOT NULL, `collectionId` TEXT, PRIMARY KEY(`itemId`))")
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `CollectionMutation` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `itemId` TEXT NOT NULL, `profile` TEXT NOT NULL, `collectionId` TEXT)")
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_CollectionMutation_id` ON `CollectionMutation` (`id`)")
+    }
+}
+
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("CREATE TABLE IF NOT EXISTS `FavoriteRow` (`itemId` TEXT NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`itemId`))")
@@ -121,6 +137,33 @@ abstract class CaptureDao {
     abstract suspend fun trashedMutation(id: String): TrashedMutation?
     @Upsert abstract suspend fun putTrashed(trashed: TrashedRow)
     @Insert abstract suspend fun insertTrashedMutation(mutation: TrashedMutation)
+    @Query("SELECT * FROM CollectionRow WHERE profile = :profile ORDER BY name, id") abstract suspend fun collectionRows(profile: String = LOCAL_PROFILE): List<CollectionRow>
+    @Query("SELECT * FROM CollectionRow WHERE id = :id") abstract suspend fun collection(id: String): CollectionRow?
+    @Insert abstract suspend fun insertCollection(collection: CollectionRow)
+    @Query("SELECT * FROM CollectionAssignment") abstract suspend fun collectionAssignments(): List<CollectionAssignment>
+    @Upsert abstract suspend fun putCollectionAssignment(assignment: CollectionAssignment)
+    @Query("SELECT * FROM CollectionMutation WHERE id = :id") abstract suspend fun collectionMutation(id: String): CollectionMutation?
+    @Insert abstract suspend fun insertCollectionMutation(mutation: CollectionMutation)
+
+    @Transaction
+    open suspend fun createCollection(id: String, name: String) {
+        require(name.isNotBlank()) { "Enter a collection name" }
+        val old = collection(id)
+        if (old != null) { check(old.name == name && old.profile == LOCAL_PROFILE); return }
+        insertCollection(CollectionRow(id, name, LOCAL_PROFILE))
+    }
+    @Transaction
+    open suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String) {
+        val previous = collectionMutation(mutationId)
+        if (previous != null) {
+            check(previous.itemId == itemId && previous.profile == LOCAL_PROFILE && previous.collectionId == collectionId)
+            return
+        }
+        require(find(itemId)?.profile == LOCAL_PROFILE) { "Item not found" }
+        if (collectionId != null) require(collection(collectionId)?.profile == LOCAL_PROFILE) { "Collection not found" }
+        putCollectionAssignment(CollectionAssignment(itemId, collectionId))
+        insertCollectionMutation(CollectionMutation(id = mutationId, itemId = itemId, profile = LOCAL_PROFILE, collectionId = collectionId))
+    }
     @Insert abstract suspend fun insert(item: CaptureRow)
     @Insert abstract suspend fun insertOutbox(entry: OutboxEntry)
 
@@ -194,10 +237,14 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
         val favorites = dao.favorites().associate { it.itemId to it.favorite }
         val readLater = dao.readLaters().associate { it.itemId to it.readLater }
         val archived = dao.archivedStates().associate { it.itemId to it.archived }
+        val assignments = dao.collectionAssignments().associate { it.itemId to it.collectionId }
         val trashed = dao.trashedStates().associate { it.itemId to it.trashed }
         dao.rows().filter { it.text.contains(query, ignoreCase = true) }
-            .map { it.toCapture().copy(favorite = favorites[it.id] ?: false, readLater = readLater[it.id] ?: false, archived = archived[it.id] ?: false, trashed = trashed[it.id] ?: false) }
+            .map { it.toCapture().copy(favorite = favorites[it.id] ?: false, readLater = readLater[it.id] ?: false, archived = archived[it.id] ?: false, trashed = trashed[it.id] ?: false, collectionId = assignments[it.id]) }
     }
+    override suspend fun collections(): List<StashCollection> = withContext(Dispatchers.Default) { database.dao().collectionRows().map { StashCollection(it.id, it.name) } }
+    override suspend fun createCollection(id: String, name: String) = withContext(Dispatchers.Default) { database.dao().createCollection(id, name) }
+    override suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setCollection(itemId, collectionId, mutationId) }
     override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setFavorite(itemId, favorite, mutationId) }
     override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setReadLater(itemId, readLater, mutationId) }
     override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setArchived(itemId, archived, mutationId) }
@@ -207,7 +254,7 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
     }
 }
 
-@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class], version = 5)
+@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class, CollectionRow::class, CollectionAssignment::class, CollectionMutation::class], version = 6)
 @ConstructedBy(StashDatabaseConstructor::class)
 abstract class StashDatabase : RoomDatabase() { abstract fun dao(): CaptureDao }
 

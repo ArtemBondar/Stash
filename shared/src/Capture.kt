@@ -28,7 +28,9 @@ enum class InboxSort(val label: String) {
     }
 }
 
-data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE, val favorite: Boolean = false, val readLater: Boolean = false, val archived: Boolean = false, val trashed: Boolean = false)
+data class StashCollection(val id: String, val name: String)
+
+data class Capture(val id: String, val text: String, val kind: CaptureKind, val createdAt: Long, val profile: String = LOCAL_PROFILE, val favorite: Boolean = false, val readLater: Boolean = false, val archived: Boolean = false, val trashed: Boolean = false, val collectionId: String? = null)
 
 class CaptureConflict : IllegalStateException("This capture ID already belongs to different content. Copy your text and try again.")
 class CaptureDurabilityUnavailable : IllegalStateException()
@@ -56,6 +58,9 @@ fun classifyCapture(text: String): CaptureKind {
 }
 
 interface CaptureStore {
+    suspend fun collections(): List<StashCollection>
+    suspend fun createCollection(id: String, name: String)
+    suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String)
     suspend fun items(query: String = ""): List<Capture>
     suspend fun capture(item: Capture)
     suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String)

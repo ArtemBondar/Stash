@@ -17,7 +17,7 @@ import kotlin.uuid.Uuid
 fun main(args: Array<String>) {
     val directory = File(System.getProperty("user.home"), ".stash").apply { mkdirs() }
     val database = Room.databaseBuilder<StashDatabase>(File(directory, "stash.db").absolutePath)
-        .setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+        .setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
     val store = RoomCaptureStore(database)
     try {
         application {

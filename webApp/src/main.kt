@@ -27,11 +27,27 @@ private external fun setReadLater(id: String, readLater: Boolean, mutationId: St
 private external fun setArchived(id: String, archived: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, trashed, mutationId, ok, fail) => globalThis.stashSetTrashed(id, trashed, mutationId).then(() => ok(), e => fail(String(e)))")
 private external fun setTrashed(id: String, trashed: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(id, name, ok, fail) => globalThis.stashCreateCollection(id, name).then(() => ok(), e => fail(String(e)))")
+private external fun createCollection(id: String, name: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(item, collection, mutation, ok, fail) => globalThis.stashSetCollection(item, collection, mutation).then(() => ok(), e => fail(String(e)))")
+private external fun setCollection(item: String, collection: String?, mutation: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(ok, fail) => globalThis.stashCollections().then(ok, e => fail(String(e)))")
+private external fun readCollections(ok: (String) -> Unit, fail: (String) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashItems().then(ok, e => fail(String(e)))")
 private external fun read(ok: (String) -> Unit, fail: (String) -> Unit)
 private fun decode(value: String): String = value.chunked(4).map { it.toInt(16).toChar() }.joinToString("")
 
 private class BrowserStore : CaptureStore {
+    override suspend fun collections(): List<StashCollection> {
+        val data = suspendCoroutine<String> { c -> readCollections({ c.resume(it) }, { c.resumeWithException(IllegalStateException(it)) }) }
+        return if (data.isEmpty()) emptyList() else data.split("\n").map { row -> row.split("\t").let { StashCollection(decode(it[0]), decode(it[1])) } }
+    }
+    override suspend fun createCollection(id: String, name: String): Unit = suspendCoroutine { c ->
+        createCollection(id, name, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) })
+    }
+    override suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String): Unit = suspendCoroutine { c ->
+        setCollection(itemId, collectionId, mutationId, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) })
+    }
     override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String): Unit = suspendCoroutine { continuation ->
         setFavorite(itemId, favorite, mutationId, { continuation.resume(Unit) }, { continuation.resumeWithException(IllegalStateException(it)) })
     }
@@ -57,7 +73,7 @@ private class BrowserStore : CaptureStore {
         if (data.isEmpty()) return emptyList()
         return data.split("\n").map { row ->
             val fields = row.split("\t")
-            Capture(decode(fields[0]), decode(fields[1]), CaptureKind.valueOf(fields[2]), fields[3].toLong(), decode(fields[4]), fields[5] == "1", fields[6] == "1", fields[7] == "1", fields[8] == "1")
+            Capture(decode(fields[0]), decode(fields[1]), CaptureKind.valueOf(fields[2]), fields[3].toLong(), decode(fields[4]), fields[5] == "1", fields[6] == "1", fields[7] == "1", fields[8] == "1", decode(fields[9]).ifEmpty { null })
         }.filter { it.text.contains(query, ignoreCase = true) }
     }
 }

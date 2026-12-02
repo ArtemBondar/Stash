@@ -2,6 +2,7 @@ package org.example.stash
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -67,6 +70,12 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     var text by remember { mutableStateOf("") }
     val draft = remember { CaptureDraft() }
     var query by remember { mutableStateOf("") }
+    var collections by remember { mutableStateOf<List<StashCollection>>(emptyList()) }
+    var selectedCollection by remember { mutableStateOf<String?>(null) }
+    var collectionName by remember { mutableStateOf("") }
+    var pendingCollectionId by remember { mutableStateOf<String?>(null) }
+    var collectionSaving by remember { mutableStateOf(false) }
+    var collectionError by remember { mutableStateOf<String?>(null) }
     var destination by remember { mutableStateOf(InboxDestination.INBOX) }
     var sort by remember { mutableStateOf(InboxSort.NEWEST) }
     var refreshVersion by remember { mutableStateOf(0) }
@@ -122,8 +131,10 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
         loadFailed = false
         try {
             val result = store.items(query)
+            val loadedCollections = store.collections()
             generation.applyIfCurrent(request) {
                 entries = result
+                collections = loadedCollections
                 if (selectedId != null && result.none { it.id == selectedId }) selectedId = null
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -166,7 +177,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
         }
     }
     val navigate: (InboxDestination) -> Unit = {
-        if (destination != it) { destination = it; selectedId = null }
+        if (destination != it || selectedCollection != null) { destination = it; selectedCollection = null; selectedId = null }
     }
     val toggleFavorite: (Capture) -> Unit = toggle@{ item ->
         if (favoriteSaving) return@toggle
@@ -230,7 +241,42 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             } finally { trashSaving = false }
         }
     }
-    val visibleEntries = sort.order(destination.filter(entries))
+    val createCollection: () -> Unit = create@{
+        if (collectionSaving) return@create
+        val name = collectionName.trim()
+        if (name.isEmpty()) { collectionError = "Enter a collection name."; return@create }
+        val id = pendingCollectionId ?: Uuid.random().toString().also { pendingCollectionId = it }
+        collectionSaving = true
+        collectionError = null
+        scope.launch {
+            try {
+                store.createCollection(id, name)
+                collectionName = ""
+                pendingCollectionId = null
+                generation.invalidate()
+                refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                collectionError = "Could not create collection. Please try again."
+            } finally { collectionSaving = false }
+        }
+    }
+    val assignCollection: (Capture, String?) -> Unit = assign@{ item, id ->
+        if (collectionSaving) return@assign
+        collectionSaving = true
+        collectionError = null
+        scope.launch {
+            try {
+                store.setCollection(item.id, id, Uuid.random().toString())
+                generation.invalidate()
+                loading = true
+                refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                collectionError = "Could not update collection. Please try again."
+            } finally { collectionSaving = false }
+        }
+    }
+    val visibleEntries = sort.order(if (selectedCollection == null) destination.filter(entries) else entries.filter { !it.trashed && !it.archived && it.collectionId == selectedCollection })
+    val collectionTitle = collections.find { it.id == selectedCollection }?.name
     val toggleSort: () -> Unit = { sort = if (sort == InboxSort.NEWEST) InboxSort.OLDEST else InboxSort.NEWEST }
     val retry: () -> Unit = {
         generation.invalidate()
@@ -243,11 +289,12 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                 if (maxWidth >= WideInboxWidth) {
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            DestinationNavigation(destination, navigate)
+                            DestinationNavigation(destination, navigate, selectedCollection == null)
+                            CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection)
                             CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, openLink, selectedId) { selectedId = it }
+                            inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, openLink, selectedId) { selectedId = it }
                         }
                         Column(Modifier.weight(1.15f).fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             Text("Item details", style = MaterialTheme.typography.titleLarge)
@@ -268,8 +315,9 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                 } else {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
-                        item { DestinationNavigation(destination, navigate) }
-                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, openLink)
+                        item { DestinationNavigation(destination, navigate, selectedCollection == null) }
+                        item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection) }
+                        inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, openLink)
                     }
                 }
             }
@@ -278,11 +326,11 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
 }
 
 @Composable
-private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDestination) -> Unit) {
+private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDestination) -> Unit, active: Boolean) {
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
         Text("Library", style = MaterialTheme.typography.titleLarge)
         InboxDestination.entries.forEach { destination ->
-            val isSelected = destination == selected
+            val isSelected = active && destination == selected
             val colors = MaterialTheme.colorScheme
             Text(
                 destination.label,
@@ -293,6 +341,22 @@ private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDe
                 color = if (isSelected) colors.onSecondaryContainer else colors.onSurface,
             )
         }
+    }
+}
+
+@Composable
+private fun CollectionNavigation(collections: List<StashCollection>, selected: String?, onSelect: (String) -> Unit,
+    name: String, onNameChange: (String) -> Unit, saving: Boolean, error: String?, onCreate: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
+        Text("Collections", style = MaterialTheme.typography.titleLarge)
+        collections.forEach { collection ->
+            Text(collection.name, Modifier.fillMaxWidth().heightIn(min = MinimumTouchTarget).clip(RowShape)
+                .background(if (selected == collection.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                .selectable(selected = selected == collection.id, role = Role.Tab, onClick = { onSelect(collection.id) }).padding(ElementSpacing))
+        }
+        OutlinedTextField(value = name, onValueChange = onNameChange, label = { Text("Collection name") }, modifier = Modifier.fillMaxWidth(), enabled = !saving)
+        Button(onClick = onCreate, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Create collection") }
+        if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -344,12 +408,13 @@ private fun LazyListScope.inboxContent(
     readLaterSaving: Boolean, readLaterError: Boolean, onReadLater: (Capture) -> Unit,
     archiveSaving: Boolean, archiveError: Boolean, onArchive: (Capture) -> Unit,
     trashSaving: Boolean, trashError: Boolean, onTrash: (Capture) -> Unit,
+    collections: List<StashCollection>, collectionTitle: String?, collectionSaving: Boolean, onCollection: (Capture, String?) -> Unit,
     openLink: ((String) -> Boolean)?, selectedId: String? = null, onSelect: ((String) -> Unit)? = null,
 ) {
     item {
         Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-            Text(destination.label, style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search ${destination.label}") }, modifier = Modifier.fillMaxWidth())
+            Text(collectionTitle ?: destination.label, style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(value = query, onValueChange = onQueryChange, label = { Text("Search ${collectionTitle ?: destination.label}") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = onToggleSort, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Sort: ${sort.label}") }
             if (favoriteError) Text("Could not update favorite. Please try again.", color = MaterialTheme.colorScheme.error)
             if (readLaterError) Text("Could not update Read Later. Please try again.", color = MaterialTheme.colorScheme.error)
@@ -365,7 +430,7 @@ private fun LazyListScope.inboxContent(
                 Button(onClick = onRetry, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Retry") }
             }
         }
-        entries.isEmpty() -> item { Text(if (query.isEmpty()) "No items in ${destination.label}." else "No matching items.") }
+        entries.isEmpty() -> item { Text(if (query.isEmpty()) "No items in ${collectionTitle ?: destination.label}." else "No matching items.") }
         else -> items(entries, key = { it.id }) { item ->
             Column {
                 if (onSelect == null) {
@@ -387,6 +452,20 @@ private fun LazyListScope.inboxContent(
                     )
                 }
                 if (!item.trashed) {
+                    if (collections.isNotEmpty()) {
+                        var expanded by remember(item.id) { mutableStateOf(false) }
+                        Box {
+                            Button(enabled = !collectionSaving, onClick = { expanded = true }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
+                                Text(collections.find { it.id == item.collectionId }?.let { "Collection: ${it.name}" } ?: "Add to collection")
+                            }
+                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                collections.forEach { collection ->
+                                    DropdownMenuItem(text = { Text(collection.name) }, onClick = { expanded = false; onCollection(item, collection.id) })
+                                }
+                                if (item.collectionId != null) DropdownMenuItem(text = { Text("Remove from collection") }, onClick = { expanded = false; onCollection(item, null) })
+                            }
+                        }
+                    }
                     Button(enabled = !favoriteSaving, onClick = { onFavorite(item) }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
                         Text(if (item.favorite) "Remove from favorites" else "Add to favorites")
                     }
