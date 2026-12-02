@@ -54,7 +54,7 @@ try {
   await send('Emulation.setDeviceMetricsOverride', {width:1000, height:1400, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
-  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 6 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
+  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 7 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
   assert.equal(await evaluate(`(async () => { await stashSetReadLater('legacy', true, 'later-1'); await stashSetReadLater('legacy', true, 'later-1'); const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'readLaterMutations']); const item = tx.objectStore('items').get('legacy'); const mutations = tx.objectStore('readLaterMutations').getAll(); tx.oncomplete = () => resolve(item.result.readLater && mutations.result.length === 1); tx.onabort = reject; }); })()`), true);
   await evaluate(`stashSetReadLater('legacy', false, 'later-2')`);
   await until(() => evaluate("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)"), 'service worker activation');
@@ -95,7 +95,24 @@ try {
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Add to collection' && n.role?.value === 'button'), 'offline removal after reload');
     await clickControl(n => n.name?.value === 'Reading' && n.role?.value === 'button');
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'No items in Reading.'), 'removed from collection view');
-    console.log('PASS: create, navigate, assign and remove collection across offline reloads');
+    const collectionId = await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('collections'); const all = tx.objectStore('collections').getAll(); tx.oncomplete = () => resolve(all.result[0].id); tx.onabort = reject; }); })()`);
+    await evaluate(`stashSetCollection('legacy', ${JSON.stringify(collectionId)}, 'before-deletion')`);
+    await send('Page.navigate', {url});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Collection: Reading'), 'assigned before deletion');
+    await clickControl(n => n.name?.value === 'Reading' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Delete Reading' && n.role?.value === 'button'), 'delete action');
+    await clickControl(n => n.name?.value === 'Delete Reading' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Delete collection' && n.role?.value === 'button'), 'delete confirmation');
+    await clickControl(n => n.name?.value === 'Delete collection' && n.role?.value === 'button');
+    await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items','collectionDeletions']); const item = tx.objectStore('items').get('legacy'), changes = tx.objectStore('collectionDeletions').getAll(); tx.oncomplete = () => resolve(item.result.collectionId === null && changes.result.length === 1); tx.onabort = reject; }); })()`), 'delete transaction');
+    await send('Page.navigate', {url});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'item retained after deletion');
+    assert.equal(await evaluate(`stashCollections()`), '');
+    const deletionId = await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('collectionDeletions'); const all = tx.objectStore('collectionDeletions').getAll(); tx.oncomplete = () => resolve(all.result[0].id); tx.onabort = reject; }); })()`);
+    await evaluate(`stashDeleteCollection(${JSON.stringify(collectionId)}, ${JSON.stringify(deletionId)})`);
+    assert.equal(await evaluate(`stashDeleteCollection('other', ${JSON.stringify(deletionId)}).then(() => false, () => true)`), true);
+    assert.equal(await evaluate(`stashSetCollection('legacy', ${JSON.stringify(collectionId)}, 'after-deletion').then(() => false, () => true)`), true);
+    console.log('PASS: collection membership and deletion survive offline reloads');
   } else if (process.argv.includes('--markdown-only')) {
     await send('Network.enable');
     await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
