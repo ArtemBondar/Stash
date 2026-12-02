@@ -124,7 +124,7 @@ After each reported success, terminate the relevant process and reopen storage. 
 
 The desktop app now has a standalone quick-capture launch mode in 1C. The shared Inbox and inline capture use the Stash light and dark palette. Wide Inbox windows show a detail pane for the selected capture.
 
-**Next task:** continue 1C with web quick-add. Sidebar navigation filters Inbox, Links and Notes by stored kind in both compact and wide layouts. Add collection navigation when its data model is available.
+**Next task:** continue 1E with the remaining organization features, including collection rename/deletion and tags.
 
 Desktop quick-capture audit (2026-11-29): the code uses the shared light/dark theme, spacing, shortcut guidance and retained-draft error handling. The JVM suite passed, including both quick-capture session tests. On macOS, accessibility automation verified initial input focus, Shift+Enter inserting a newline, Escape closing the window, and Enter saving one capture and one outbox entry in a disposable profile. At 320 × 240 points the editor, wrapped shortcut guidance and save action remained visible. The window updated between light and dark system appearances; the original system setting was restored. These checks do not cover other desktop platforms, active IME composition, or a real storage failure.
 
@@ -157,3 +157,5 @@ Archive and restore are available locally from item actions and the Archive dest
 Items can be moved to Trash and restored offline. Restoration returns an archived item to Archive and retains its existing marks. Permanent deletion and cross-device synchronization remain future work.
 
 The web app can export its local items as Markdown, including archived and trashed items and their state. Each section includes an exact JSON record alongside readable text; use JSON export for pending mutation queues. Run `node webApp/test/markdown-export.mjs` for formatter and failure checks, and after a web build run `node webApp/test/browser.mjs --markdown-only` for the browser control. Native and import support for Markdown remain future work.
+
+A local collections slice supports creating collections, assigning or removing one collection per item, and navigating to its active items. It works offline and survives restart on native and web, including upgrades from earlier local databases. Archived and trashed items retain their membership but remain in their respective views. Collection rename/deletion, tags and synchronization are still planned. Run `node webApp/test/browser.mjs --collections-only` after a web build for the browser flow.
