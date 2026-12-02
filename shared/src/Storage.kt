@@ -31,11 +31,25 @@ data class FavoriteRow(@PrimaryKey val itemId: String, val favorite: Boolean)
 @Entity(indices = [Index(value = ["id"], unique = true)])
 data class FavoriteMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val profile: String, val favorite: Boolean)
 
+@Entity
+data class ReadLaterRow(@PrimaryKey val itemId: String, val readLater: Boolean)
+
+@Entity(indices = [Index(value = ["id"], unique = true)])
+data class ReadLaterMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val profile: String, val readLater: Boolean)
+
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("CREATE TABLE IF NOT EXISTS `FavoriteRow` (`itemId` TEXT NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`itemId`))")
         connection.execSQL("CREATE TABLE IF NOT EXISTS `FavoriteMutation` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `itemId` TEXT NOT NULL, `profile` TEXT NOT NULL, `favorite` INTEGER NOT NULL)")
         connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_FavoriteMutation_id` ON `FavoriteMutation` (`id`)")
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `ReadLaterRow` (`itemId` TEXT NOT NULL, `readLater` INTEGER NOT NULL, PRIMARY KEY(`itemId`))")
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `ReadLaterMutation` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `itemId` TEXT NOT NULL, `profile` TEXT NOT NULL, `readLater` INTEGER NOT NULL)")
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_ReadLaterMutation_id` ON `ReadLaterMutation` (`id`)")
     }
 }
 
@@ -55,6 +69,14 @@ abstract class CaptureDao {
     abstract suspend fun favoriteMutation(id: String): FavoriteMutation?
     @Upsert abstract suspend fun putFavorite(favorite: FavoriteRow)
     @Insert abstract suspend fun insertFavoriteMutation(mutation: FavoriteMutation)
+    @Query("SELECT * FROM ReadLaterRow")
+    abstract suspend fun readLaters(): List<ReadLaterRow>
+    @Query("SELECT * FROM ReadLaterMutation ORDER BY sequence")
+    abstract suspend fun readLaterMutations(): List<ReadLaterMutation>
+    @Query("SELECT * FROM ReadLaterMutation WHERE id = :id")
+    abstract suspend fun readLaterMutation(id: String): ReadLaterMutation?
+    @Upsert abstract suspend fun putReadLater(readLater: ReadLaterRow)
+    @Insert abstract suspend fun insertReadLaterMutation(mutation: ReadLaterMutation)
     @Insert abstract suspend fun insert(item: CaptureRow)
     @Insert abstract suspend fun insertOutbox(entry: OutboxEntry)
 
@@ -69,6 +91,19 @@ abstract class CaptureDao {
         require(item != null && item.profile == LOCAL_PROFILE) { "Item not found" }
         putFavorite(FavoriteRow(itemId, value))
         insertFavoriteMutation(FavoriteMutation(id = mutationId, itemId = itemId, profile = LOCAL_PROFILE, favorite = value))
+    }
+
+    @Transaction
+    open suspend fun setReadLater(itemId: String, value: Boolean, mutationId: String) {
+        val existingMutation = readLaterMutation(mutationId)
+        if (existingMutation != null) {
+            check(existingMutation.itemId == itemId && existingMutation.profile == LOCAL_PROFILE && existingMutation.readLater == value)
+            return
+        }
+        val item = find(itemId)
+        require(item != null && item.profile == LOCAL_PROFILE) { "Item not found" }
+        putReadLater(ReadLaterRow(itemId, value))
+        insertReadLaterMutation(ReadLaterMutation(id = mutationId, itemId = itemId, profile = LOCAL_PROFILE, readLater = value))
     }
 
     @Transaction
@@ -87,16 +122,18 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
     override suspend fun items(query: String): List<Capture> = withContext(Dispatchers.Default) {
         val dao = database.dao()
         val favorites = dao.favorites().associate { it.itemId to it.favorite }
+        val readLater = dao.readLaters().associate { it.itemId to it.readLater }
         dao.rows().filter { it.text.contains(query, ignoreCase = true) }
-            .map { it.toCapture().copy(favorite = favorites[it.id] ?: false) }
+            .map { it.toCapture().copy(favorite = favorites[it.id] ?: false, readLater = readLater[it.id] ?: false) }
     }
     override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setFavorite(itemId, favorite, mutationId) }
+    override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setReadLater(itemId, readLater, mutationId) }
     override suspend fun capture(item: Capture) = withContext(Dispatchers.Default) {
         database.dao().capture(CaptureRow(item.id, item.text, item.kind, item.createdAt, item.profile))
     }
 }
 
-@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class], version = 2)
+@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class], version = 3)
 @ConstructedBy(StashDatabaseConstructor::class)
 abstract class StashDatabase : RoomDatabase() { abstract fun dao(): CaptureDao }
 
