@@ -67,6 +67,17 @@ data class TagRow(@PrimaryKey val id: String, val name: String, val profile: Str
 @Entity(indices = [Index(value = ["id"], unique = true), Index(value = ["profile", "itemId", "tagId", "sequence"])])
 data class TagMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val itemId: String, val tagId: String, val profile: String, val present: Boolean)
 
+@Entity(indices = [Index(value = ["id"], unique = true), Index(value = ["profile", "tagId", "sequence"])])
+data class TagRename(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val tagId: String, val profile: String, val name: String)
+
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `TagRename` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `tagId` TEXT NOT NULL, `profile` TEXT NOT NULL, `name` TEXT NOT NULL)")
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_TagRename_id` ON `TagRename` (`id`)")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_TagRename_profile_tagId_sequence` ON `TagRename` (`profile`, `tagId`, `sequence`)")
+    }
+}
+
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("CREATE TABLE IF NOT EXISTS `TagRow` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `profile` TEXT NOT NULL, PRIMARY KEY(`id`))")
@@ -186,13 +197,25 @@ abstract class CaptureDao {
     @Insert abstract suspend fun insertCollectionDeletion(deletion: CollectionDeletion)
     @Query("DELETE FROM CollectionAssignment WHERE collectionId = :id AND itemId IN (SELECT id FROM CaptureRow WHERE profile = :profile)") abstract suspend fun clearCollectionAssignments(id: String, profile: String = LOCAL_PROFILE)
 
-    @Query("SELECT * FROM TagRow WHERE profile = :profile ORDER BY name, id") abstract suspend fun tagRows(profile: String = LOCAL_PROFILE): List<TagRow>
+    @Query("SELECT id, COALESCE((SELECT name FROM TagRename WHERE tagId = TagRow.id AND profile = TagRow.profile ORDER BY sequence DESC LIMIT 1), name) AS name, profile FROM TagRow WHERE profile = :profile ORDER BY name, id") abstract suspend fun tagRows(profile: String = LOCAL_PROFILE): List<TagRow>
     @Query("SELECT * FROM TagRow WHERE id = :id") abstract suspend fun tagRow(id: String): TagRow?
     @Insert abstract suspend fun insertTag(tag: TagRow)
     @Query("SELECT * FROM TagMutation ORDER BY sequence") abstract suspend fun tagMutations(): List<TagMutation>
     @Query("SELECT * FROM TagMutation WHERE id = :id") abstract suspend fun tagMutation(id: String): TagMutation?
     @Insert abstract suspend fun insertTagMutation(mutation: TagMutation)
     @Query("SELECT * FROM TagMutation t WHERE t.profile = :profile AND t.present = 1 AND t.sequence = (SELECT MAX(sequence) FROM TagMutation WHERE itemId = t.itemId AND tagId = t.tagId AND profile = t.profile) ORDER BY t.itemId, t.tagId") abstract suspend fun activeTags(profile: String = LOCAL_PROFILE): List<TagMutation>
+
+    @Query("SELECT * FROM TagRename ORDER BY sequence") abstract suspend fun tagRenames(): List<TagRename>
+    @Query("SELECT * FROM TagRename WHERE id = :id") abstract suspend fun tagRename(id: String): TagRename?
+    @Insert abstract suspend fun insertTagRename(rename: TagRename)
+    @Transaction
+    open suspend fun renameTag(id: String, name: String, mutationId: String) {
+        require(name.isNotBlank()) { "Enter a tag name" }
+        val previous = tagRename(mutationId)
+        if (previous != null) { check(previous.tagId == id && previous.name == name && previous.profile == LOCAL_PROFILE); return }
+        require(tagRow(id)?.profile == LOCAL_PROFILE) { "Tag not found" }
+        insertTagRename(TagRename(id = mutationId, tagId = id, profile = LOCAL_PROFILE, name = name))
+    }
 
     @Transaction
     open suspend fun createTag(id: String, name: String) {
@@ -329,6 +352,7 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
     }
     override suspend fun tags(): List<StashTag> = withContext(Dispatchers.Default) { database.dao().tagRows().map { StashTag(it.id, it.name) } }
     override suspend fun itemTags(): List<ItemTag> = withContext(Dispatchers.Default) { database.dao().activeTags().map { ItemTag(it.itemId, it.tagId) } }
+    override suspend fun renameTag(id: String, name: String, mutationId: String) = withContext(Dispatchers.Default) { database.dao().renameTag(id, name, mutationId) }
     override suspend fun createTag(id: String, name: String) = withContext(Dispatchers.Default) { database.dao().createTag(id, name) }
     override suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setTag(itemId, tagId, present, mutationId) }
     override suspend fun collections(): List<StashCollection> = withContext(Dispatchers.Default) { database.dao().collectionRows().map { StashCollection(it.id, it.name) } }
@@ -345,7 +369,7 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
     }
 }
 
-@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class, CollectionRow::class, CollectionAssignment::class, CollectionMutation::class, CollectionDeletion::class, CollectionRename::class, TagRow::class, TagMutation::class], version = 9)
+@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class, CollectionRow::class, CollectionAssignment::class, CollectionMutation::class, CollectionDeletion::class, CollectionRename::class, TagRow::class, TagMutation::class, TagRename::class], version = 10)
 @ConstructedBy(StashDatabaseConstructor::class)
 abstract class StashDatabase : RoomDatabase() { abstract fun dao(): CaptureDao }
 

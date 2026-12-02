@@ -11,10 +11,60 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class CapturePersistenceTest {
+    @Test fun renamingTagsPreservesMembershipAndRetries() = runBlocking {
+        val directory = Files.createTempDirectory("stash-tag-rename")
+        val path = directory.resolve("stash.db").toString()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
+        val first = open()
+        val store = RoomCaptureStore(first)
+        store.capture(Capture("item", "saved", CaptureKind.NOTE, 1))
+        store.createTag("tag", "Ideas")
+        store.setTag("item", "tag", true, "assign")
+        store.renameTag("tag", "Draft", "rename1")
+        store.renameTag("tag", "Work", "rename2")
+        store.renameTag("tag", "Draft", "rename1")
+        assertFailsWith<IllegalStateException> { store.renameTag("tag", "Other", "rename1") }
+        assertFailsWith<IllegalArgumentException> { store.renameTag("tag", "  ", "blank") }
+        assertFailsWith<IllegalArgumentException> { store.renameTag("missing", "Other", "missing") }
+        first.close()
+        val reopened = open()
+        try {
+            val next = RoomCaptureStore(reopened)
+            assertEquals(listOf(StashTag("tag", "Work")), next.tags())
+            assertEquals(listOf(ItemTag("item", "tag")), next.itemTags())
+            assertEquals("Ideas", reopened.dao().tagRow("tag")?.name)
+            assertEquals(2, reopened.dao().tagRenames().size)
+        } finally { reopened.close(); directory.toFile().deleteRecursively() }
+    }
+
+    @Test fun migrationFromVersionNinePreservesTagMembership() = runBlocking {
+        val directory = Files.createTempDirectory("stash-v9-migration")
+        val path = directory.resolve("stash.db").toString()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
+        val first = open()
+        val store = RoomCaptureStore(first)
+        store.capture(Capture("item", "saved", CaptureKind.NOTE, 1))
+        store.createTag("tag", "Ideas")
+        store.setTag("item", "tag", true, "assign")
+        first.close()
+        val connection = BundledSQLiteDriver().open(path)
+        connection.execSQL("DROP TABLE TagRename")
+        connection.execSQL("UPDATE room_master_table SET identity_hash = 'e89aca487b6d90d4cc3c7da314b55f30' WHERE id = 42")
+        connection.execSQL("PRAGMA user_version = 9")
+        connection.close()
+        val migrated = open()
+        try {
+            val next = RoomCaptureStore(migrated)
+            assertEquals(listOf(ItemTag("item", "tag")), next.itemTags())
+            next.renameTag("tag", "Work", "rename")
+            assertEquals(listOf(StashTag("tag", "Work")), next.tags())
+        } finally { migrated.close(); directory.toFile().deleteRecursively() }
+    }
+
     @Test fun tagsPersistAcrossReopenAndMutationsAreIdempotent() = runBlocking {
         val directory = Files.createTempDirectory("stash-tags")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val first = open()
         val store = RoomCaptureStore(first)
         store.capture(Capture("item", "original", CaptureKind.NOTE, 1))
@@ -41,7 +91,7 @@ class CapturePersistenceTest {
     @Test fun migrationFromVersionEightPreservesItemsAndAllowsTags() = runBlocking {
         val directory = Files.createTempDirectory("stash-v8-migration")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val first = open()
         RoomCaptureStore(first).capture(Capture("item", "preserved", CaptureKind.NOTE, 1))
         first.close()
@@ -65,7 +115,7 @@ class CapturePersistenceTest {
     @Test fun renamingCollectionPersistsAndRejectsInvalidChanges() = runBlocking {
         val directory = Files.createTempDirectory("stash-rename")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val first = open()
         val store = RoomCaptureStore(first)
         store.capture(Capture("item", "saved", CaptureKind.NOTE, 1))
@@ -94,7 +144,7 @@ class CapturePersistenceTest {
     @Test fun migrationFromVersionSevenPreservesCollections() = runBlocking {
         val directory = Files.createTempDirectory("stash-v7-migration")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val first = open()
         RoomCaptureStore(first).createCollection("reading", "Reading")
         first.close()
@@ -115,7 +165,7 @@ class CapturePersistenceTest {
     @Test fun deletingCollectionPreservesItemsAndPersistsTombstone() = runBlocking {
         val directory = Files.createTempDirectory("stash-delete-collection")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val first = open()
         val store = RoomCaptureStore(first)
         store.capture(Capture("item", "saved", CaptureKind.NOTE, 1))
@@ -142,7 +192,7 @@ class CapturePersistenceTest {
     @Test fun migrationFromVersionSixRetainsMembership() = runBlocking {
         val directory = Files.createTempDirectory("stash-v6-migration")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val first = open()
         val store = RoomCaptureStore(first)
         store.capture(Capture("item", "saved", CaptureKind.NOTE, 1))
@@ -167,7 +217,7 @@ class CapturePersistenceTest {
     @Test fun collectionDeletionFailureRollsBackMembership() = runBlocking {
         val directory = Files.createTempDirectory("stash-delete-rollback")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val first = open()
         val store = RoomCaptureStore(first)
         store.capture(Capture("item", "saved", CaptureKind.NOTE, 1))
@@ -189,7 +239,7 @@ class CapturePersistenceTest {
     @Test fun trashedPersistsAndRetriesWithoutDuplicatingMutation() = runBlocking {
         val directory = Files.createTempDirectory("stash-trash")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val item = Capture("one", "saved", CaptureKind.NOTE, 1)
         val first = open()
         RoomCaptureStore(first).capture(item)
@@ -209,7 +259,7 @@ class CapturePersistenceTest {
     @Test fun collectionsAndAssignmentsSurviveReopenAndRetry() = runBlocking {
         val directory = Files.createTempDirectory("stash-collections")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val first = open()
         val store = RoomCaptureStore(first)
         store.capture(Capture("item", "saved", CaptureKind.NOTE, 1))
@@ -233,7 +283,7 @@ class CapturePersistenceTest {
     @Test fun migrationFromVersionFivePreservesItemsAndTrash() = runBlocking {
         val directory = Files.createTempDirectory("stash-v5-migration")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val original = open()
         val store = RoomCaptureStore(original)
         store.capture(Capture("old", "saved", CaptureKind.NOTE, 1))
@@ -259,7 +309,7 @@ class CapturePersistenceTest {
     @Test fun archivedPersistsAndRetriesWithoutDuplicatingMutation() = runBlocking {
         val directory = Files.createTempDirectory("stash-archive")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val item = Capture("one", "saved", CaptureKind.NOTE, 1)
         val first = open()
         RoomCaptureStore(first).capture(item)
@@ -279,7 +329,7 @@ class CapturePersistenceTest {
     @Test fun migrationFromVersionFourPreservesArchiveAndPendingMutations() = runBlocking {
         val directory = Files.createTempDirectory("stash-v4-migration")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val original = open()
         val store = RoomCaptureStore(original)
         store.capture(Capture("old", "saved", CaptureKind.NOTE, 1))
@@ -308,7 +358,7 @@ class CapturePersistenceTest {
     @Test fun migrationFromVersionThreePreservesExistingStateAndMutations() = runBlocking {
         val directory = Files.createTempDirectory("stash-v3-migration")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val original = open()
         val store = RoomCaptureStore(original)
         store.capture(Capture("old", "saved", CaptureKind.NOTE, 1))
@@ -336,7 +386,7 @@ class CapturePersistenceTest {
     @Test fun readLaterPersistsAndRetriesWithoutDuplicatingMutation() = runBlocking {
         val directory = Files.createTempDirectory("stash-read-later")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val item = Capture("one", "saved", CaptureKind.NOTE, 1)
         val first = open()
         RoomCaptureStore(first).capture(item)
@@ -356,7 +406,7 @@ class CapturePersistenceTest {
     @Test fun transactionSurvivesReopenAndRetriesAreIdempotent() = runBlocking {
         val directory = Files.createTempDirectory("stash-capture")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val input = Capture("id", "original https://example.com", CaptureKind.NOTE, 1)
         val first = open()
         RoomCaptureStore(first).capture(input)
@@ -376,7 +426,7 @@ class CapturePersistenceTest {
     @Test fun searchUsesLiteralUnicodeSubstringAndLocalPartitionAfterReopen() = runBlocking {
         val directory = Files.createTempDirectory("stash-search")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val items = listOf(
             Capture("1", "Café 100%_done https://example.org/Path", CaptureKind.NOTE, 1),
             Capture("2", "other", CaptureKind.NOTE, 2),
@@ -397,7 +447,7 @@ class CapturePersistenceTest {
     @Test fun failedOutboxInsertRollsBackItem() = runBlocking {
         val directory = Files.createTempDirectory("stash-rollback")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val initial = open()
         initial.dao().rows()
         initial.close()
@@ -418,7 +468,7 @@ class CapturePersistenceTest {
     @Test fun favoriteSurvivesReopenAndRetryAndKeepsCaptureIdempotent() = runBlocking {
         val directory = Files.createTempDirectory("stash-favorite")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val item = Capture("one", "saved", CaptureKind.NOTE, 1)
         val first = open()
         val store = RoomCaptureStore(first)
@@ -454,7 +504,7 @@ class CapturePersistenceTest {
         connection.execSQL("INSERT INTO OutboxEntry VALUES ('old', 'old', 'local')")
         connection.execSQL("PRAGMA user_version = 1")
         connection.close()
-        val database = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        val database = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         try {
             val store = RoomCaptureStore(database)
             assertEquals(Capture("old", "original", CaptureKind.NOTE, 1), store.items().single())
@@ -467,7 +517,7 @@ class CapturePersistenceTest {
     @Test fun favoriteMutationFailureRollsBackAndCannotChangeAnotherProfile() = runBlocking {
         val directory = Files.createTempDirectory("stash-favorite-rollback")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val initial = open()
         val store = RoomCaptureStore(initial)
         store.capture(Capture("local", "text", CaptureKind.NOTE, 1))
@@ -488,7 +538,7 @@ class CapturePersistenceTest {
     @Test fun readLaterMutationFailureRollsBackAndCannotChangeAnotherProfile() = runBlocking {
         val directory = Files.createTempDirectory("stash-readLater-rollback")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val initial = open()
         val store = RoomCaptureStore(initial)
         store.capture(Capture("local", "text", CaptureKind.NOTE, 1))
@@ -509,7 +559,7 @@ class CapturePersistenceTest {
     @Test fun archivedMutationFailureRollsBackAndCannotChangeAnotherProfile() = runBlocking {
         val directory = Files.createTempDirectory("stash-archived-rollback")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val initial = open()
         val store = RoomCaptureStore(initial)
         store.capture(Capture("local", "text", CaptureKind.NOTE, 1))
@@ -530,7 +580,7 @@ class CapturePersistenceTest {
     @Test fun trashedMutationFailureRollsBackAndCannotChangeAnotherProfile() = runBlocking {
         val directory = Files.createTempDirectory("stash-trashed-rollback")
         val path = directory.resolve("stash.db").toString()
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val initial = open()
         val store = RoomCaptureStore(initial)
         store.capture(Capture("local", "text", CaptureKind.NOTE, 1))

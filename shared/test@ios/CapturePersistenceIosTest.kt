@@ -14,7 +14,7 @@ class CapturePersistenceIosTest {
     @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
     @Test fun persistsAndRetriesAfterReopen() = runBlocking {
         val path = NSTemporaryDirectory() + NSUUID().UUIDString + ".db"
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
         val item = Capture("id", "Café 100%_ https://example.org/Path", CaptureKind.NOTE, 1)
         val first = open()
         RoomCaptureStore(first).capture(item)
@@ -22,6 +22,7 @@ class CapturePersistenceIosTest {
         assertEquals(listOf(item), RoomCaptureStore(first).items("CAFÉ"))
         RoomCaptureStore(first).setFavorite(item.id, true, "favorite-id")
         RoomCaptureStore(first).createTag("ideas", "Ideas")
+        RoomCaptureStore(first).renameTag("ideas", "Work", "rename-tag")
         RoomCaptureStore(first).setTag(item.id, "ideas", true, "tag-id")
         RoomCaptureStore(first).createCollection("reading", "Reading")
         RoomCaptureStore(first).setCollection(item.id, "reading", "assign-id")
@@ -39,7 +40,7 @@ class CapturePersistenceIosTest {
             }
             assertEquals(emptyList(), RoomCaptureStore(reopened).items("%missing_"))
             assertEquals(2, reopened.dao().outboxCount())
-            assertEquals(listOf(StashTag("ideas", "Ideas")), RoomCaptureStore(reopened).tags())
+            assertEquals(listOf(StashTag("ideas", "Work")), RoomCaptureStore(reopened).tags())
             assertEquals(listOf(ItemTag(item.id, "ideas")), RoomCaptureStore(reopened).itemTags())
             assertEquals(emptyList(), RoomCaptureStore(reopened).collections())
             assertEquals(1, reopened.dao().collectionDeletions().size)

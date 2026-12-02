@@ -80,6 +80,9 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     var tagName by remember { mutableStateOf("") }
     var pendingTagId by remember { mutableStateOf<String?>(null) }
     var pendingTagMutation by remember { mutableStateOf<Pair<Triple<String, String, Boolean>, String>?>(null) }
+    var pendingTagRename by remember { mutableStateOf<StashTag?>(null) }
+    var tagRenameName by remember { mutableStateOf("") }
+    var tagRenameMutationId by remember { mutableStateOf<String?>(null) }
     var tagSaving by remember { mutableStateOf(false) }
     var tagError by remember { mutableStateOf<String?>(null) }
     var selectedCollection by remember { mutableStateOf<String?>(null) }
@@ -348,6 +351,23 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             } finally { tagSaving = false }
         }
     }
+    val renameTag: () -> Unit = rename@{
+        val tag = pendingTagRename ?: return@rename
+        if (tagSaving) return@rename
+        val name = tagRenameName.trim()
+        if (name.isEmpty()) { tagError = "Enter a tag name."; return@rename }
+        val mutation = tagRenameMutationId ?: Uuid.random().toString().also { tagRenameMutationId = it }
+        tagSaving = true; tagError = null
+        scope.launch {
+            try {
+                store.renameTag(tag.id, name, mutation)
+                pendingTagRename = null
+                generation.invalidate(); loading = true; refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                tagError = "Could not rename tag. Please try again."
+            } finally { tagSaving = false }
+        }
+    }
     val toggleTag: (Capture, StashTag) -> Unit = toggle@{ item, tag ->
         if (tagSaving) return@toggle
         val change = Triple(item.id, tag.id, itemTags.none { it.itemId == item.id && it.tagId == tag.id })
@@ -389,7 +409,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null)
                             CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() })
-                            TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag)
+                            TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null })
                             CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
@@ -416,7 +436,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                         item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
                         item { DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null) }
                         item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() }) }
-                        item { TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag) }
+                        item { TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }) }
                         inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, tags, itemTags, tagSaving, toggleTag, openLink)
                     }
                 }
@@ -446,7 +466,9 @@ private fun DestinationNavigation(selected: InboxDestination, onSelect: (InboxDe
 
 @Composable
 private fun TagNavigation(tags: List<StashTag>, selected: String?, onSelect: (String) -> Unit,
-    name: String, onNameChange: (String) -> Unit, saving: Boolean, error: String?, onCreate: () -> Unit) {
+    name: String, onNameChange: (String) -> Unit, saving: Boolean, error: String?, onCreate: () -> Unit,
+    onRename: (StashTag) -> Unit, pendingRename: StashTag?, renameName: String, onRenameName: (String) -> Unit,
+    onSaveRename: () -> Unit, onCancelRename: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
         Text("Tags", style = MaterialTheme.typography.titleLarge)
         tags.forEach { tag ->
@@ -454,6 +476,14 @@ private fun TagNavigation(tags: List<StashTag>, selected: String?, onSelect: (St
                 .background(if (tag.id == selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                 .selectable(selected = tag.id == selected, role = Role.Tab, onClick = { onSelect(tag.id) })
                 .padding(ElementSpacing))
+        }
+        tags.find { it.id == selected }?.let { tag ->
+            Button(onClick = { onRename(tag) }, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Rename ${tag.name}") }
+        }
+        if (pendingRename != null) {
+            OutlinedTextField(value = renameName, onValueChange = onRenameName, label = { Text("New tag name") }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "New tag name" }, enabled = !saving)
+            Button(onClick = onSaveRename, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Save tag name") }
+            Button(onClick = onCancelRename, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Cancel tag rename") }
         }
         OutlinedTextField(value = name, onValueChange = onNameChange, label = { Text("Tag name") }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Tag name" }, enabled = !saving)
         Button(onClick = onCreate, enabled = !saving, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Create tag") }
