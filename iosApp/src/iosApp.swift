@@ -1,5 +1,6 @@
 import KotlinModules
 import SwiftUI
+import UIKit
 
 private let groupID = "group.org.example.stash"
 
@@ -11,11 +12,55 @@ struct ComposeView: UIViewControllerRepresentable {
     class Coordinator {
         let imports = HandoffImports()
         var submittedRevision: Int?
+        weak var controller: UIViewController?
+
+        static func prepare(database: String, queue: String) -> String? {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("stash-export-" + UUID().uuidString, isDirectory: true)
+            do {
+                let data = try RecoveryExport.document(databaseJSON: database, handoffJSON: queue)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+                let file = directory.appendingPathComponent("Stash-export.json")
+                try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                return file.path
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                return nil
+            }
+        }
+
+        func share(path: String) -> Bool {
+            let file = URL(fileURLWithPath: path)
+            let directory = file.deletingLastPathComponent()
+            guard let controller, controller.presentedViewController == nil else {
+                try? FileManager.default.removeItem(at: directory)
+                return false
+            }
+            let activity = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            activity.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: directory) }
+            if let popover = activity.popoverPresentationController {
+                popover.sourceView = controller.view
+                popover.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1, height: 1)
+            }
+            controller.present(activity, animated: true)
+            return true
+        }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIViewController(context: Context) -> some UIViewController {
         submit(context.coordinator)
-        return ViewControllerKt.ViewController(imports: context.coordinator.imports)
+        let coordinator = context.coordinator
+        let queue = queue
+        let controller = ViewControllerKt.ViewController(imports: coordinator.imports, snapshotQueue: {
+            guard let queue, let files = try? queue.recoverySnapshot(),
+                  let bytes = try? JSONEncoder().encode(files) else { return nil }
+            return String(data: bytes, encoding: .utf8)
+        }, prepareExport: { database, queue in
+            Coordinator.prepare(database: database, queue: queue)
+        }, shareExport: { [weak coordinator] path in
+            KotlinBoolean(value: coordinator?.share(path: path) ?? false)
+        })
+        coordinator.controller = controller
+        return controller
     }
     func updateUIViewController(_ uiViewController: UIViewControllerType, context: Context) {
         submit(context.coordinator)
@@ -48,7 +93,7 @@ struct ContentView: View {
             if opened {
                 VStack(spacing: 0) {
                     if readFailed { failureMessage }
-                    ComposeView(entries: entries, revision: revision, queue: queue).ignoresSafeArea()
+                    ComposeView(entries: entries, revision: revision, queue: queue).ignoresSafeArea(.keyboard)
                 }
             } else if readFailed {
                 VStack(spacing: 16) {

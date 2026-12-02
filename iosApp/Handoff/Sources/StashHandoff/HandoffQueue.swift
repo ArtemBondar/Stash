@@ -34,6 +34,24 @@ public enum HandoffError: Error {
     case unsupportedVersion
 }
 
+public struct HandoffRecoveryFile: Codable, Equatable {
+    public let name: String
+    public let bytes: Data
+}
+
+public enum RecoveryExport {
+    public static func document(databaseJSON: String, handoffJSON: String) throws -> Data {
+        guard let databaseData = databaseJSON.data(using: .utf8),
+              let handoffData = handoffJSON.data(using: .utf8),
+              var document = try JSONSerialization.jsonObject(with: databaseData) as? [String: Any],
+              let files = try JSONSerialization.jsonObject(with: handoffData) as? [[String: String]] else {
+            throw HandoffError.invalidEnvelope
+        }
+        document["handoffFiles"] = files
+        return try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys])
+    }
+}
+
 /// Cross-process file queue. Call acknowledge only after the database transaction commits.
 public struct HandoffQueue {
     private let root: URL
@@ -62,6 +80,16 @@ public struct HandoffQueue {
             try flush(root)
             try renameFile(stage, destination)
             try flush(root)
+        }
+    }
+
+    /// Preserve even unknown or corrupt entries without parsing or mutating them.
+    public func recoverySnapshot() throws -> [HandoffRecoveryFile] {
+        try withLock {
+            try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+                .filter { ["item-", ".stage-", ".quarantine-"].contains(where: $0.lastPathComponent.hasPrefix) }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .map { HandoffRecoveryFile(name: $0.lastPathComponent, bytes: try Data(contentsOf: $0)) }
         }
     }
 

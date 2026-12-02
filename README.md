@@ -4,6 +4,9 @@ Stash is an offline-first personal inbox. This first slice saves text or a stand
 
 The application uses a fixed `local` database partition, not an account. Synchronization, external sharing and the rest of the product specification are not implemented yet. Room with bundled SQLite stores data in the app's local storage; on desktop it is `~/.stash/stash.db`. Deleting application data deletes the local inbox. The iOS simulator app is not a signed device release.
 
+On iPhone, **Export JSON** opens the iOS share sheet so you can save a local recovery snapshot or choose a destination. The export contains your saved content, including archived and trashed items, organization state, pending offline mutations, and raw share-extension queue files. Treat it as sensitive: anyone with the file can read your saved content. Creating it requires no network; the selected share destination may use one. Import/restore is not implemented yet, and Android, desktop, and web do not yet offer this native export. iOS removes its temporary copy after the share sheet finishes; an interrupted app may leave that copy in its private temporary storage until iOS clears it.
+
+
 The checked-in launchers pin Kotlin Toolchain 0.14.0. First use may download dependencies. Android needs an Android SDK; iOS needs macOS, Xcode and a simulator. From the project root:
 
 ```sh

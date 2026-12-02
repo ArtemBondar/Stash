@@ -8,6 +8,10 @@ import androidx.compose.ui.window.ComposeUIViewController
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSUserDomainMask
@@ -29,11 +33,14 @@ class HandoffImports {
 }
 
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
-fun ViewController(imports: HandoffImports) = ComposeUIViewController {
+fun ViewController(imports: HandoffImports, snapshotQueue: () -> String?, prepareExport: (String, String) -> String?, shareExport: (String) -> Boolean) = ComposeUIViewController {
     val directory = NSFileManager.defaultManager.URLForDirectory(NSDocumentDirectory, NSUserDomainMask, null, true, null)!!.path!!
     val database = remember { Room.databaseBuilder<StashDatabase>("$directory/stash.db").setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build() }
     DisposableEffect(database) { onDispose { database.close() } }
     val store = remember(database) { RoomCaptureStore(database) }
+    val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    var exportError by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
@@ -61,6 +68,28 @@ fun ViewController(imports: HandoffImports) = ComposeUIViewController {
     }
     when {
         ready -> Column {
+            Button(enabled = !exporting, onClick = {
+                exporting = true
+                exportError = false
+                scope.launch {
+                    try {
+                        // Queue first: an acknowledged capture is already committed to Room.
+                        val queue = withContext(Dispatchers.Default) { snapshotQueue() }
+                            ?: error("Queue snapshot unavailable")
+                        val databaseSnapshot = store.exportJson()
+                        val file = withContext(Dispatchers.Default) { prepareExport(databaseSnapshot, queue) }
+                            ?: error("Export preparation failed")
+                        exportError = !shareExport(file)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        exportError = true
+                    } finally {
+                        exporting = false
+                    }
+                }
+            }) { Text(if (exporting) "Preparing export…" else "Export JSON") }
+            if (exportError) Text("Could not prepare export. Please try again.")
             if (failed) {
                 Text("Could not import shared captures.")
                 retry?.let { action -> Button(onClick = action) { Text("Retry") } }
