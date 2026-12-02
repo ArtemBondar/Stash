@@ -14,7 +14,7 @@ class CapturePersistenceIosTest {
     @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
     @Test fun persistsAndRetriesAfterReopen() = runBlocking {
         val path = NSTemporaryDirectory() + NSUUID().UUIDString + ".db"
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
         val item = Capture("id", "Café 100%_ https://example.org/Path", CaptureKind.NOTE, 1)
         val first = open()
         RoomCaptureStore(first).capture(item)
