@@ -93,7 +93,7 @@ struct ContentView: View {
             if opened {
                 VStack(spacing: 0) {
                     if readFailed { failureMessage }
-                    ComposeView(entries: entries, revision: revision, queue: queue).ignoresSafeArea()
+                    ComposeView(entries: entries, revision: revision, queue: queue).ignoresSafeArea(.keyboard)
                 }
             } else if readFailed {
                 VStack(spacing: 16) {
