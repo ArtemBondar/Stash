@@ -54,7 +54,7 @@ try {
   await send('Emulation.setDeviceMetricsOverride', {width:1000, height:1400, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
-  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 9 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
+  assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 10 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
   assert.equal(await evaluate(`(async () => { await stashSetReadLater('legacy', true, 'later-1'); await stashSetReadLater('legacy', true, 'later-1'); const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'readLaterMutations']); const item = tx.objectStore('items').get('legacy'); const mutations = tx.objectStore('readLaterMutations').getAll(); tx.oncomplete = () => resolve(item.result.readLater && mutations.result.length === 1); tx.onabort = reject; }); })()`), true);
   await evaluate(`stashSetReadLater('legacy', false, 'later-2')`);
   await until(() => evaluate("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)"), 'service worker activation');
@@ -73,6 +73,7 @@ try {
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'migrated item');
     await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Tag name');
     await send('Input.insertText', {text:'Ideas'});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Ideas'), 'tag name draft');
     await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Create tag');
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Add tag: Ideas'), 'tag creation');
     await clickControl(n => n.name?.value === 'Add tag: Ideas');
@@ -83,12 +84,34 @@ try {
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Remove tag: Ideas'), 'offline tag assignment after reload');
     await clickControl(n => n.name?.value === 'Ideas' && n.role?.value === 'button');
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'tag filter');
-    await clickControl(n => n.name?.value === 'Remove tag: Ideas');
-    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'No items in Ideas.'), 'tag removal');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Rename Ideas'), 'tag rename action');
+    await clickControl(n => n.name?.value === 'Rename Ideas');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'New tag name'), 'tag rename editor');
+    await clickControl(n => n.name?.value === 'New tag name' && n.role?.value === 'textbox');
+    await send('Input.dispatchKeyEvent', {type:'keyDown', key:'End', code:'End'});
+    await send('Input.dispatchKeyEvent', {type:'keyUp', key:'End', code:'End'});
+    for (let i = 0; i < 'Ideas'.length; i++) {
+      await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Backspace', code:'Backspace'});
+      await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Backspace', code:'Backspace'});
+    }
+    await send('Input.insertText', {text:'Work'});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Work'), 'tag rename draft');
+    await clickControl(n => n.name?.value === 'Save tag name');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Remove tag: Work'), 'renamed tag membership');
     await send('Page.navigate', {url});
-    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Add tag: Ideas'), 'offline removal after reload');
-    assert.equal(await evaluate(`(async () => { let exported; URL.createObjectURL = blob => { exported = blob; return 'blob:test'; }; URL.revokeObjectURL = () => {}; HTMLAnchorElement.prototype.click = () => {}; await stashExport(); const data = JSON.parse(await exported.text()); return data.version === 9 && data.tags.length === 1 && data.tagMutations.length === 2; })()`), true);
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Remove tag: Work'), 'offline rename after reload');
+    await clickControl(n => n.name?.value === 'Work' && n.role?.value === 'button');
+    await clickControl(n => n.name?.value === 'Remove tag: Work');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'No items in Work.'), 'tag removal');
+    await send('Page.navigate', {url});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Add tag: Work'), 'offline removal after reload');
+    assert.equal(await evaluate(`(async () => { let exported; URL.createObjectURL = blob => { exported = blob; return 'blob:test'; }; URL.revokeObjectURL = () => {}; HTMLAnchorElement.prototype.click = () => {}; await stashExport(); const data = JSON.parse(await exported.text()); return data.version === 10 && data.tags.length === 1 && data.tagMutations.length === 2 && data.tagRenames.length === 1; })()`), true);
     const tagId = await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('tags'); const all = tx.objectStore('tags').getAll(); tx.oncomplete = () => resolve(all.result[0].id); tx.onabort = reject; }); })()`);
+    await evaluate(`stashRenameTag(${JSON.stringify(tagId)}, 'Work', 'rename-replay')`);
+    await evaluate(`stashRenameTag(${JSON.stringify(tagId)}, 'Work', 'rename-replay')`);
+    assert.equal(await evaluate(`stashRenameTag(${JSON.stringify(tagId)}, 'Other', 'rename-replay').then(() => false, () => true)`), true);
+    assert.equal(await evaluate(`stashRenameTag('missing', 'Other', 'missing-rename').then(() => false, () => true)`), true);
+    assert.equal(await evaluate(`stashRenameTag(${JSON.stringify(tagId)}, '  ', 'blank-rename').then(() => false, () => true)`), true);
     await evaluate(`stashSetTag('legacy', ${JSON.stringify(tagId)}, false, 'replay')`);
     await evaluate(`stashSetTag('legacy', ${JSON.stringify(tagId)}, false, 'replay')`);
     assert.equal(await evaluate(`stashSetTag('legacy', ${JSON.stringify(tagId)}, true, 'replay').then(() => false, () => true)`), true);
@@ -143,7 +166,7 @@ try {
     await evaluate(`stashRenameCollection(${JSON.stringify(collectionId)}, 'Books', ${JSON.stringify(renameId)})`);
     assert.equal(await evaluate(`stashRenameCollection(${JSON.stringify(collectionId)}, 'Other', ${JSON.stringify(renameId)}).then(() => false, () => true)`), true);
     assert.equal(await evaluate(`stashRenameCollection(${JSON.stringify(collectionId)}, '  ', 'blank').then(() => false, () => true)`), true);
-    assert.equal(await evaluate(`(async () => { let exported; URL.createObjectURL = blob => { exported = blob; return 'blob:test'; }; URL.revokeObjectURL = () => {}; HTMLAnchorElement.prototype.click = () => {}; await stashExport(); const data = JSON.parse(await exported.text()); return data.version === 9 && data.collectionRenames.length === 1 && data.collectionRenames[0].name === 'Books'; })()`), true);
+    assert.equal(await evaluate(`(async () => { let exported; URL.createObjectURL = blob => { exported = blob; return 'blob:test'; }; URL.revokeObjectURL = () => {}; HTMLAnchorElement.prototype.click = () => {}; await stashExport(); const data = JSON.parse(await exported.text()); return data.version === 10 && data.collectionRenames.length === 1 && data.collectionRenames[0].name === 'Books'; })()`), true);
     await evaluate(`stashSetCollection('legacy', ${JSON.stringify(collectionId)}, 'before-deletion')`);
     await send('Page.navigate', {url});
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Collection: Books'), 'assigned before deletion');

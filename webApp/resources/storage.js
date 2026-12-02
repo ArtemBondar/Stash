@@ -3,7 +3,7 @@ let databasePromise;
 function openDatabase() {
   if (databasePromise) return databasePromise;
   databasePromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open('stash', 9);
+    const request = indexedDB.open('stash', 10);
     let blocked = false;
     request.onupgradeneeded = event => {
       if (event.oldVersion < 1) {
@@ -44,6 +44,10 @@ function openDatabase() {
         request.result.createObjectStore('tags', {keyPath:'id'});
         const mutations = request.result.createObjectStore('tagMutations', {keyPath:'sequence', autoIncrement:true});
         mutations.createIndex('id', 'id', {unique:true});
+      }
+      if (event.oldVersion < 10) {
+        const renames = request.result.createObjectStore('tagRenames', {keyPath:'sequence', autoIncrement:true});
+        renames.createIndex('id', 'id', {unique:true});
       }
     };
     request.onsuccess = () => {
@@ -269,6 +273,32 @@ globalThis.stashCreateTag = async (id, name) => {
     tx.onerror = () => {};
   });
 };
+globalThis.stashRenameTag = async (id, name, mutationId) => {
+  if (!name.trim()) throw new Error('Enter a tag name.');
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    let tx;
+    try { tx = db.transaction(['tags', 'tagRenames'], 'readwrite', {durability:'strict'}); } catch (error) { reject(error); return; }
+    if (tx.durability !== 'strict') { tx.abort(); reject(new Error('Strict durability unavailable.')); return; }
+    let failure;
+    const renames = tx.objectStore('tagRenames'), previous = renames.index('id').get(mutationId);
+    previous.onsuccess = () => {
+      if (previous.result) {
+        const r = previous.result;
+        if (r.tagId !== id || r.name !== name || r.profile !== 'local') { failure = new Error('Mutation ID conflict.'); tx.abort(); }
+        return;
+      }
+      const tag = tx.objectStore('tags').get(id);
+      tag.onsuccess = () => {
+        if (!tag.result || tag.result.profile !== 'local') { failure = new Error('Tag not found.'); tx.abort(); return; }
+        renames.add({id:mutationId, tagId:id, profile:'local', name});
+      };
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure || tx.error || new Error('Rename was aborted.'));
+    tx.onerror = () => {};
+  });
+};
 globalThis.stashSetTag = async (itemId, tagId, present, mutationId) => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
@@ -413,8 +443,12 @@ globalThis.stashItems = async () => {
 globalThis.stashTags = async () => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction('tags'), request = tx.objectStore('tags').getAll();
-    tx.oncomplete = () => resolve(request.result.filter(t => t.profile === 'local').sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(t => [encode(t.id), encode(t.name)].join('\t')).join('\n'));
+    const tx = db.transaction(['tags', 'tagRenames']), request = tx.objectStore('tags').getAll(), renames = tx.objectStore('tagRenames').getAll();
+    tx.oncomplete = () => {
+      const latest = new Map();
+      for (const r of renames.result) if (r.profile === 'local') latest.set(r.tagId, r.name);
+      resolve(request.result.filter(t => t.profile === 'local').map(t => ({...t, name:latest.get(t.id) ?? t.name})).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(t => [encode(t.id), encode(t.name)].join('\t')).join('\n'));
+    };
     tx.onabort = () => reject(tx.error || new Error('Read was aborted.'));
   });
 };
@@ -452,7 +486,7 @@ globalThis.stashPersist = (ok, fail) => {
 };
 globalThis.stashExport = async () => {
   const db = await openDatabase();
-  const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations', 'archivedMutations', 'trashedMutations', 'collections', 'collectionMutations', 'collectionDeletions', 'collectionRenames', 'tags', 'tagMutations'], 'readonly');
+  const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations', 'archivedMutations', 'trashedMutations', 'collections', 'collectionMutations', 'collectionDeletions', 'collectionRenames', 'tags', 'tagMutations', 'tagRenames'], 'readonly');
   const items = tx.objectStore('items').getAll();
   const outbox = tx.objectStore('outbox').getAll();
   const favoriteMutations = tx.objectStore('favoriteMutations').getAll();
@@ -465,9 +499,10 @@ globalThis.stashExport = async () => {
   const collectionRenames = tx.objectStore('collectionRenames').getAll();
   const tags = tx.objectStore('tags').getAll();
   const tagMutations = tx.objectStore('tagMutations').getAll();
+  const tagRenames = tx.objectStore('tagRenames').getAll();
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => {
-      const blob = new Blob([JSON.stringify({version: 9, items: items.result, outbox: outbox.result, favoriteMutations: favoriteMutations.result, readLaterMutations: readLaterMutations.result, archivedMutations: archivedMutations.result, trashedMutations: trashedMutations.result, collections: collections.result, collectionMutations: collectionMutations.result, collectionDeletions: collectionDeletions.result, collectionRenames: collectionRenames.result, tags: tags.result, tagMutations: tagMutations.result}, null, 2)], {type: 'application/json'});
+      const blob = new Blob([JSON.stringify({version: 10, items: items.result, outbox: outbox.result, favoriteMutations: favoriteMutations.result, readLaterMutations: readLaterMutations.result, archivedMutations: archivedMutations.result, trashedMutations: trashedMutations.result, collections: collections.result, collectionMutations: collectionMutations.result, collectionDeletions: collectionDeletions.result, collectionRenames: collectionRenames.result, tags: tags.result, tagMutations: tagMutations.result, tagRenames: tagRenames.result}, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'stash-export.json'; link.click();
       URL.revokeObjectURL(url); resolve();
