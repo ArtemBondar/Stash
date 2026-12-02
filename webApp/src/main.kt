@@ -27,6 +27,8 @@ private external fun setReadLater(id: String, readLater: Boolean, mutationId: St
 private external fun setArchived(id: String, archived: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, trashed, mutationId, ok, fail) => globalThis.stashSetTrashed(id, trashed, mutationId).then(() => ok(), e => fail(String(e)))")
 private external fun setTrashed(id: String, trashed: Boolean, mutationId: String, ok: () -> Unit, fail: (String) -> Unit)
+@JsFun("(id, name, mutation, ok, fail) => globalThis.stashRenameCollection(id, name, mutation).then(() => ok(), e => fail(String(e)))")
+private external fun renameCollection(id: String, name: String, mutation: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, mutation, ok, fail) => globalThis.stashDeleteCollection(id, mutation).then(() => ok(), e => fail(String(e)))")
 private external fun deleteCollection(id: String, mutation: String, ok: () -> Unit, fail: (String) -> Unit)
 @JsFun("(id, name, ok, fail) => globalThis.stashCreateCollection(id, name).then(() => ok(), e => fail(String(e)))")
@@ -43,6 +45,9 @@ private class BrowserStore : CaptureStore {
     override suspend fun collections(): List<StashCollection> {
         val data = suspendCoroutine<String> { c -> readCollections({ c.resume(it) }, { c.resumeWithException(IllegalStateException(it)) }) }
         return if (data.isEmpty()) emptyList() else data.split("\n").map { row -> row.split("\t").let { StashCollection(decode(it[0]), decode(it[1])) } }
+    }
+    override suspend fun renameCollection(id: String, name: String, mutationId: String): Unit = suspendCoroutine { c ->
+        renameCollection(id, name, mutationId, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) })
     }
     override suspend fun deleteCollection(id: String, mutationId: String): Unit = suspendCoroutine { c ->
         deleteCollection(id, mutationId, { c.resume(Unit) }, { c.resumeWithException(IllegalStateException(it)) })

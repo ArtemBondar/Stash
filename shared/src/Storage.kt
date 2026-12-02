@@ -59,6 +59,16 @@ data class CollectionMutation(@PrimaryKey(autoGenerate = true) val sequence: Lon
 @Entity(indices = [Index(value = ["id"], unique = true), Index(value = ["collectionId"], unique = true)])
 data class CollectionDeletion(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val collectionId: String, val profile: String)
 
+@Entity(indices = [Index(value = ["id"], unique = true)])
+data class CollectionRename(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val collectionId: String, val profile: String, val name: String)
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `CollectionRename` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `collectionId` TEXT NOT NULL, `profile` TEXT NOT NULL, `name` TEXT NOT NULL)")
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_CollectionRename_id` ON `CollectionRename` (`id`)")
+    }
+}
+
 val MIGRATION_6_7 = object : Migration(6, 7) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("CREATE TABLE IF NOT EXISTS `CollectionDeletion` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `collectionId` TEXT NOT NULL, `profile` TEXT NOT NULL)")
@@ -148,7 +158,7 @@ abstract class CaptureDao {
     abstract suspend fun trashedMutation(id: String): TrashedMutation?
     @Upsert abstract suspend fun putTrashed(trashed: TrashedRow)
     @Insert abstract suspend fun insertTrashedMutation(mutation: TrashedMutation)
-    @Query("SELECT * FROM CollectionRow WHERE profile = :profile AND id NOT IN (SELECT collectionId FROM CollectionDeletion) ORDER BY name, id") abstract suspend fun collectionRows(profile: String = LOCAL_PROFILE): List<CollectionRow>
+    @Query("SELECT id, COALESCE((SELECT name FROM CollectionRename WHERE collectionId = CollectionRow.id ORDER BY sequence DESC LIMIT 1), name) AS name, profile FROM CollectionRow WHERE profile = :profile AND id NOT IN (SELECT collectionId FROM CollectionDeletion) ORDER BY name, id") abstract suspend fun collectionRows(profile: String = LOCAL_PROFILE): List<CollectionRow>
     @Query("SELECT * FROM CollectionRow WHERE id = :id") abstract suspend fun collection(id: String): CollectionRow?
     @Insert abstract suspend fun insertCollection(collection: CollectionRow)
     @Query("SELECT * FROM CollectionAssignment") abstract suspend fun collectionAssignments(): List<CollectionAssignment>
@@ -161,6 +171,19 @@ abstract class CaptureDao {
     @Query("SELECT * FROM CollectionDeletion WHERE collectionId = :id") abstract suspend fun deletedCollection(id: String): CollectionDeletion?
     @Insert abstract suspend fun insertCollectionDeletion(deletion: CollectionDeletion)
     @Query("DELETE FROM CollectionAssignment WHERE collectionId = :id AND itemId IN (SELECT id FROM CaptureRow WHERE profile = :profile)") abstract suspend fun clearCollectionAssignments(id: String, profile: String = LOCAL_PROFILE)
+
+    @Query("SELECT * FROM CollectionRename ORDER BY sequence") abstract suspend fun collectionRenames(): List<CollectionRename>
+    @Query("SELECT * FROM CollectionRename WHERE id = :id") abstract suspend fun collectionRename(id: String): CollectionRename?
+    @Insert abstract suspend fun insertCollectionRename(rename: CollectionRename)
+
+    @Transaction
+    open suspend fun renameCollection(id: String, name: String, mutationId: String) {
+        require(name.isNotBlank()) { "Enter a collection name" }
+        val previous = collectionRename(mutationId)
+        if (previous != null) { check(previous.collectionId == id && previous.name == name && previous.profile == LOCAL_PROFILE); return }
+        require(collection(id)?.profile == LOCAL_PROFILE && deletedCollection(id) == null) { "Collection not found" }
+        insertCollectionRename(CollectionRename(id = mutationId, collectionId = id, profile = LOCAL_PROFILE, name = name))
+    }
 
     @Transaction
     open suspend fun deleteCollection(id: String, mutationId: String) {
@@ -268,6 +291,7 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
             .map { it.toCapture().copy(favorite = favorites[it.id] ?: false, readLater = readLater[it.id] ?: false, archived = archived[it.id] ?: false, trashed = trashed[it.id] ?: false, collectionId = assignments[it.id]) }
     }
     override suspend fun collections(): List<StashCollection> = withContext(Dispatchers.Default) { database.dao().collectionRows().map { StashCollection(it.id, it.name) } }
+    override suspend fun renameCollection(id: String, name: String, mutationId: String) = withContext(Dispatchers.Default) { database.dao().renameCollection(id, name, mutationId) }
     override suspend fun deleteCollection(id: String, mutationId: String) = withContext(Dispatchers.Default) { database.dao().deleteCollection(id, mutationId) }
     override suspend fun createCollection(id: String, name: String) = withContext(Dispatchers.Default) { database.dao().createCollection(id, name) }
     override suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setCollection(itemId, collectionId, mutationId) }
@@ -280,7 +304,7 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
     }
 }
 
-@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class, CollectionRow::class, CollectionAssignment::class, CollectionMutation::class, CollectionDeletion::class], version = 7)
+@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class, CollectionRow::class, CollectionAssignment::class, CollectionMutation::class, CollectionDeletion::class, CollectionRename::class], version = 8)
 @ConstructedBy(StashDatabaseConstructor::class)
 abstract class StashDatabase : RoomDatabase() { abstract fun dao(): CaptureDao }
 

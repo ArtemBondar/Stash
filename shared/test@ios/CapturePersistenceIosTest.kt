@@ -14,7 +14,7 @@ class CapturePersistenceIosTest {
     @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
     @Test fun persistsAndRetriesAfterReopen() = runBlocking {
         val path = NSTemporaryDirectory() + NSUUID().UUIDString + ".db"
-        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
+        fun open() = Room.databaseBuilder<StashDatabase>(path).setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
         val item = Capture("id", "Café 100%_ https://example.org/Path", CaptureKind.NOTE, 1)
         val first = open()
         RoomCaptureStore(first).capture(item)
@@ -23,6 +23,8 @@ class CapturePersistenceIosTest {
         RoomCaptureStore(first).setFavorite(item.id, true, "favorite-id")
         RoomCaptureStore(first).createCollection("reading", "Reading")
         RoomCaptureStore(first).setCollection(item.id, "reading", "assign-id")
+        RoomCaptureStore(first).renameCollection("reading", "Books", "rename-id")
+        assertEquals(listOf(StashCollection("reading", "Books")), RoomCaptureStore(first).collections())
         RoomCaptureStore(first).deleteCollection("reading", "delete-id")
         first.close()
         val reopened = open()
@@ -37,6 +39,7 @@ class CapturePersistenceIosTest {
             assertEquals(2, reopened.dao().outboxCount())
             assertEquals(emptyList(), RoomCaptureStore(reopened).collections())
             assertEquals(1, reopened.dao().collectionDeletions().size)
+            assertEquals(1, reopened.dao().collectionRenames().size)
             RoomCaptureStore(reopened).deleteCollection("reading", "delete-id")
         } finally {
             reopened.close()

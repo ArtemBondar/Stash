@@ -59,6 +59,7 @@ fun classifyCapture(text: String): CaptureKind {
 
 interface CaptureStore {
     suspend fun collections(): List<StashCollection>
+    suspend fun renameCollection(id: String, name: String, mutationId: String)
     suspend fun deleteCollection(id: String, mutationId: String)
     suspend fun createCollection(id: String, name: String)
     suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String)
