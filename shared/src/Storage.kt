@@ -70,6 +70,17 @@ data class TagMutation(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, 
 @Entity(indices = [Index(value = ["id"], unique = true), Index(value = ["profile", "tagId", "sequence"])])
 data class TagRename(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val tagId: String, val profile: String, val name: String)
 
+@Entity(indices = [Index(value = ["id"], unique = true), Index(value = ["profile", "tagId"], unique = true)])
+data class TagDeletion(@PrimaryKey(autoGenerate = true) val sequence: Long = 0, val id: String, val tagId: String, val profile: String)
+
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `TagDeletion` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `tagId` TEXT NOT NULL, `profile` TEXT NOT NULL)")
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_TagDeletion_id` ON `TagDeletion` (`id`)")
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_TagDeletion_profile_tagId` ON `TagDeletion` (`profile`, `tagId`)")
+    }
+}
+
 val MIGRATION_9_10 = object : Migration(9, 10) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("CREATE TABLE IF NOT EXISTS `TagRename` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `id` TEXT NOT NULL, `tagId` TEXT NOT NULL, `profile` TEXT NOT NULL, `name` TEXT NOT NULL)")
@@ -197,13 +208,25 @@ abstract class CaptureDao {
     @Insert abstract suspend fun insertCollectionDeletion(deletion: CollectionDeletion)
     @Query("DELETE FROM CollectionAssignment WHERE collectionId = :id AND itemId IN (SELECT id FROM CaptureRow WHERE profile = :profile)") abstract suspend fun clearCollectionAssignments(id: String, profile: String = LOCAL_PROFILE)
 
-    @Query("SELECT id, COALESCE((SELECT name FROM TagRename WHERE tagId = TagRow.id AND profile = TagRow.profile ORDER BY sequence DESC LIMIT 1), name) AS name, profile FROM TagRow WHERE profile = :profile ORDER BY name, id") abstract suspend fun tagRows(profile: String = LOCAL_PROFILE): List<TagRow>
+    @Query("SELECT id, COALESCE((SELECT name FROM TagRename WHERE tagId = TagRow.id AND profile = TagRow.profile ORDER BY sequence DESC LIMIT 1), name) AS name, profile FROM TagRow WHERE profile = :profile AND NOT EXISTS (SELECT 1 FROM TagDeletion WHERE tagId = TagRow.id AND profile = TagRow.profile) ORDER BY name, id") abstract suspend fun tagRows(profile: String = LOCAL_PROFILE): List<TagRow>
     @Query("SELECT * FROM TagRow WHERE id = :id") abstract suspend fun tagRow(id: String): TagRow?
     @Insert abstract suspend fun insertTag(tag: TagRow)
     @Query("SELECT * FROM TagMutation ORDER BY sequence") abstract suspend fun tagMutations(): List<TagMutation>
     @Query("SELECT * FROM TagMutation WHERE id = :id") abstract suspend fun tagMutation(id: String): TagMutation?
     @Insert abstract suspend fun insertTagMutation(mutation: TagMutation)
-    @Query("SELECT * FROM TagMutation t WHERE t.profile = :profile AND t.present = 1 AND t.sequence = (SELECT MAX(sequence) FROM TagMutation WHERE itemId = t.itemId AND tagId = t.tagId AND profile = t.profile) ORDER BY t.itemId, t.tagId") abstract suspend fun activeTags(profile: String = LOCAL_PROFILE): List<TagMutation>
+    @Query("SELECT * FROM TagMutation t WHERE t.profile = :profile AND t.present = 1 AND NOT EXISTS (SELECT 1 FROM TagDeletion d WHERE d.tagId = t.tagId AND d.profile = t.profile) AND t.sequence = (SELECT MAX(sequence) FROM TagMutation WHERE itemId = t.itemId AND tagId = t.tagId AND profile = t.profile) ORDER BY t.itemId, t.tagId") abstract suspend fun activeTags(profile: String = LOCAL_PROFILE): List<TagMutation>
+
+    @Query("SELECT * FROM TagDeletion ORDER BY sequence") abstract suspend fun tagDeletions(): List<TagDeletion>
+    @Query("SELECT * FROM TagDeletion WHERE id = :id") abstract suspend fun tagDeletion(id: String): TagDeletion?
+    @Query("SELECT * FROM TagDeletion WHERE tagId = :id AND profile = :profile") abstract suspend fun deletedTag(id: String, profile: String = LOCAL_PROFILE): TagDeletion?
+    @Insert abstract suspend fun insertTagDeletion(deletion: TagDeletion)
+    @Transaction
+    open suspend fun deleteTag(id: String, mutationId: String) {
+        val previous = tagDeletion(mutationId)
+        if (previous != null) { check(previous.tagId == id && previous.profile == LOCAL_PROFILE); return }
+        require(tagRow(id)?.profile == LOCAL_PROFILE && deletedTag(id) == null) { "Tag not found" }
+        insertTagDeletion(TagDeletion(id = mutationId, tagId = id, profile = LOCAL_PROFILE))
+    }
 
     @Query("SELECT * FROM TagRename ORDER BY sequence") abstract suspend fun tagRenames(): List<TagRename>
     @Query("SELECT * FROM TagRename WHERE id = :id") abstract suspend fun tagRename(id: String): TagRename?
@@ -213,7 +236,7 @@ abstract class CaptureDao {
         require(name.isNotBlank()) { "Enter a tag name" }
         val previous = tagRename(mutationId)
         if (previous != null) { check(previous.tagId == id && previous.name == name && previous.profile == LOCAL_PROFILE); return }
-        require(tagRow(id)?.profile == LOCAL_PROFILE) { "Tag not found" }
+        require(tagRow(id)?.profile == LOCAL_PROFILE && deletedTag(id) == null) { "Tag not found" }
         insertTagRename(TagRename(id = mutationId, tagId = id, profile = LOCAL_PROFILE, name = name))
     }
 
@@ -228,7 +251,7 @@ abstract class CaptureDao {
     open suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String) {
         val previous = tagMutation(mutationId)
         if (previous != null) { check(previous.itemId == itemId && previous.tagId == tagId && previous.present == present && previous.profile == LOCAL_PROFILE); return }
-        require(find(itemId)?.profile == LOCAL_PROFILE && tagRow(tagId)?.profile == LOCAL_PROFILE) { "Item or tag not found" }
+        require(find(itemId)?.profile == LOCAL_PROFILE && tagRow(tagId)?.profile == LOCAL_PROFILE && deletedTag(tagId) == null) { "Item or tag not found" }
         insertTagMutation(TagMutation(id = mutationId, itemId = itemId, tagId = tagId, profile = LOCAL_PROFILE, present = present))
     }
 
@@ -352,6 +375,7 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
     }
     override suspend fun tags(): List<StashTag> = withContext(Dispatchers.Default) { database.dao().tagRows().map { StashTag(it.id, it.name) } }
     override suspend fun itemTags(): List<ItemTag> = withContext(Dispatchers.Default) { database.dao().activeTags().map { ItemTag(it.itemId, it.tagId) } }
+    override suspend fun deleteTag(id: String, mutationId: String) = withContext(Dispatchers.Default) { database.dao().deleteTag(id, mutationId) }
     override suspend fun renameTag(id: String, name: String, mutationId: String) = withContext(Dispatchers.Default) { database.dao().renameTag(id, name, mutationId) }
     override suspend fun createTag(id: String, name: String) = withContext(Dispatchers.Default) { database.dao().createTag(id, name) }
     override suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String) = withContext(Dispatchers.Default) { database.dao().setTag(itemId, tagId, present, mutationId) }
@@ -369,7 +393,7 @@ class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
     }
 }
 
-@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class, CollectionRow::class, CollectionAssignment::class, CollectionMutation::class, CollectionDeletion::class, CollectionRename::class, TagRow::class, TagMutation::class, TagRename::class], version = 10)
+@Database(entities = [CaptureRow::class, OutboxEntry::class, FavoriteRow::class, FavoriteMutation::class, ReadLaterRow::class, ReadLaterMutation::class, ArchivedRow::class, ArchivedMutation::class, TrashedRow::class, TrashedMutation::class, CollectionRow::class, CollectionAssignment::class, CollectionMutation::class, CollectionDeletion::class, CollectionRename::class, TagRow::class, TagMutation::class, TagRename::class, TagDeletion::class], version = 11)
 @ConstructedBy(StashDatabaseConstructor::class)
 abstract class StashDatabase : RoomDatabase() { abstract fun dao(): CaptureDao }
 

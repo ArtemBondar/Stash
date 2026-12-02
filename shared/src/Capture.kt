@@ -63,6 +63,7 @@ fun classifyCapture(text: String): CaptureKind {
 interface CaptureStore {
     suspend fun tags(): List<StashTag>
     suspend fun itemTags(): List<ItemTag>
+    suspend fun deleteTag(id: String, mutationId: String)
     suspend fun renameTag(id: String, name: String, mutationId: String)
     suspend fun createTag(id: String, name: String)
     suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String)
