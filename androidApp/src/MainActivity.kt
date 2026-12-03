@@ -1,6 +1,7 @@
 package org.example.stash
 
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -37,30 +38,42 @@ class MainActivity : ComponentActivity() {
             val store = remember(database) { RoomCaptureStore(database) }
             var exporting by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf<String?>(null) }
-            val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            fun saveExport(uri: Uri?, format: ExportFormat) {
                 if (uri != null && !exporting) {
                     exporting = true
                     status = null
                     exportScope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                writeRecoveryExport({ store.exportJson() }, { contentResolver.openOutputStream(uri, "w") })
+                                writeExport(format, { store.exportJson() }, { store.exportMarkdown() },
+                                    { contentResolver.openOutputStream(uri, "w") })
                             }
-                            status = "JSON backup saved."
+                            status = format.successMessage
                         } catch (e: CancellationException) { throw e
                         } catch (e: Exception) {
-                            status = "Could not save backup. The selected file may be incomplete. Please try again."
+                            status = "Could not save export. The selected file may be incomplete. Please try again."
                         } finally { exporting = false }
                     }
                 }
             }
+            val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.JSON.mimeType)) {
+                saveExport(it, ExportFormat.JSON)
+            }
+            val markdownPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.MARKDOWN.mimeType)) {
+                saveExport(it, ExportFormat.MARKDOWN)
+            }
             Column(Modifier.safeDrawingPadding()) {
                 Button(enabled = !exporting, onClick = {
                     status = null
-                    try { picker.launch("stash-backup.json") }
+                    try { jsonPicker.launch(ExportFormat.JSON.fileName) }
                     catch (e: Exception) { status = "Could not open the save picker. Please try again." }
                 }) { Text(if (exporting) "Exporting…" else "Export JSON") }
-                Text("Backups contain your saved content. Choose a destination you trust.")
+                Button(enabled = !exporting, onClick = {
+                    status = null
+                    try { markdownPicker.launch(ExportFormat.MARKDOWN.fileName) }
+                    catch (e: Exception) { status = "Could not open the save picker. Please try again." }
+                }) { Text("Export Markdown") }
+                Text("Exports contain your saved content. Choose a destination you trust.")
                 status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                 App(store)
             }

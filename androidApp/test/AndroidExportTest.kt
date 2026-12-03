@@ -19,6 +19,26 @@ class AndroidExportTest {
         assertTrue(closed)
     }
 
+    @Test fun markdownUsesMarkdownSnapshotAndWritesExactUtf8() = runBlocking {
+        val output = ByteArrayOutputStream()
+        writeExport(ExportFormat.MARKDOWN, { error("JSON must not be read") }, { "# Stash export\nПривіт\n```" }, { output })
+        assertEquals("# Stash export\nПривіт\n```", output.toString("UTF-8"))
+    }
+
+    @Test fun jsonStillUsesJsonSnapshot() = runBlocking {
+        val output = ByteArrayOutputStream()
+        writeExport(ExportFormat.JSON, { "{\"text\":\"saved\"}" }, { error("Markdown must not be read") }, { output })
+        assertEquals("{\"text\":\"saved\"}", output.toString("UTF-8"))
+    }
+
+    @Test fun markdownSnapshotFailureDoesNotOpenDestination() = runBlocking {
+        var opened = false
+        assertFailsWith<IllegalStateException> {
+            writeExport(ExportFormat.MARKDOWN, { "{}" }, { error("snapshot failed") }, { opened = true; ByteArrayOutputStream() })
+        }
+        assertEquals(false, opened)
+    }
+
     @Test fun unavailableOrFailingDestinationDoesNotReportSuccess() = runBlocking {
         assertFailsWith<IOException> { writeRecoveryExport({ "{}" }, { null }) }
         assertFailsWith<IOException> {
