@@ -426,7 +426,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     }
     val visibleEntries = sort.order(if (selectedTag != null) entries.filter { item -> !item.trashed && !item.archived && itemTags.any { it.itemId == item.id && it.tagId == selectedTag } } else if (selectedCollection == null) destination.filter(entries) else entries.filter { !it.trashed && !it.archived && it.collectionId == selectedCollection })
     val collectionTitle = tags.find { it.id == selectedTag }?.name ?: collections.find { it.id == selectedCollection }?.name
-    val toggleSort: () -> Unit = { sort = if (sort == InboxSort.NEWEST) InboxSort.OLDEST else InboxSort.NEWEST }
+    val toggleSort: () -> Unit = { sort = sort.next() }
     val retry: () -> Unit = {
         generation.invalidate()
         loading = true
