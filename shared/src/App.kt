@@ -119,9 +119,11 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     val duplicateGeneration = remember { InboxReadGeneration() }
     var duplicateStatus by remember { mutableStateOf<String?>(null) }
     var duplicateChecking by remember { mutableStateOf(false) }
+    var duplicateCounts by remember { mutableStateOf<Map<InboxDestination, Int>>(emptyMap()) }
     val clearDuplicateCheck: () -> Unit = {
         duplicateGeneration.invalidate()
         duplicateStatus = null
+        duplicateCounts = emptyMap()
         duplicateChecking = false
     }
     LaunchedEffect(store, externalRefresh) { clearDuplicateCheck() }
@@ -131,11 +133,13 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
         val request = duplicateGeneration.snapshot()
         duplicateChecking = true
         duplicateStatus = null
+        duplicateCounts = emptyMap()
         scope.launch {
             try {
-                val found = hasExactDuplicate(store, input)
+                val counts = exactDuplicateCounts(store, input)
                 duplicateGeneration.applyIfCurrent(request) {
-                    duplicateStatus = if (found) "An exact match already exists. You can still save." else "No exact match found."
+                    duplicateCounts = counts
+                    duplicateStatus = if (counts.isNotEmpty()) "An exact match already exists. You can still save." else "No exact match found."
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 duplicateGeneration.applyIfCurrent(request) { duplicateStatus = "Could not check for duplicates. Please try again." }
@@ -205,6 +209,10 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     }
     val navigate: (InboxDestination) -> Unit = {
         if (destination != it || selectedCollection != null || selectedTag != null) { destination = it; selectedCollection = null; selectedTag = null; selectedId = null }
+    }
+    val reviewDuplicates: (InboxDestination) -> Unit = { target ->
+        navigate(target)
+        search(text)
     }
     val toggleFavorite: (Capture) -> Unit = toggle@{ item ->
         if (favoriteSaving) return@toggle
@@ -441,7 +449,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                             DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null)
                             CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() })
                             TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }, { pendingTagDeletion = it to Uuid.random().toString(); tagError = null })
-                            CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
+                            CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate, duplicateCounts, reviewDuplicates)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, tags, itemTags, tagSaving, toggleTag, openLink, selectedId) { selectedId = it }
@@ -464,7 +472,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
+                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate, duplicateCounts, reviewDuplicates) } }
                         item { DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null) }
                         item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() }) }
                         item { TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }, { pendingTagDeletion = it to Uuid.random().toString(); tagError = null }) }
@@ -552,6 +560,7 @@ private fun CollectionNavigation(collections: List<StashCollection>, selected: S
 private fun CaptureEditor(
     fieldValue: TextFieldValue, onTextChange: (TextFieldValue) -> Unit, saving: Boolean, saved: Boolean,
     error: String?, onSave: () -> Unit, duplicateChecking: Boolean, duplicateStatus: String?, onCheckDuplicate: () -> Unit,
+    duplicateCounts: Map<InboxDestination, Int>, onReviewDuplicates: (InboxDestination) -> Unit,
 ) {
     val text = fieldValue.text
     var shortcutArmed by remember { mutableStateOf(false) }
@@ -579,6 +588,16 @@ private fun CaptureEditor(
         Text(if (duplicateChecking) "Checking…" else "Check for duplicates")
     }
     duplicateStatus?.let { Text(it) }
+    if (duplicateCounts.isNotEmpty()) {
+        Text("Search results may also include partial or case-insensitive matches.")
+        listOf(InboxDestination.INBOX, InboxDestination.ARCHIVE, InboxDestination.TRASH).forEach { destination ->
+            duplicateCounts[destination]?.let { count ->
+                Button(onClick = { onReviewDuplicates(destination) }, modifier = Modifier.heightIn(min = MinimumTouchTarget)) {
+                    Text("Search ${destination.label} ($count exact ${if (count == 1) "match" else "matches"})")
+                }
+            }
+        }
+    }
     if (saved) Text("Saved locally")
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }

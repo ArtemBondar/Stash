@@ -41,12 +41,16 @@ class CaptureTest {
             override suspend fun createCollection(id: String, name: String) = Unit
             override suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String) = Unit
         }
-        assertTrue(hasExactDuplicate(store, "Hello\n"))
-        assertFalse(hasExactDuplicate(store, "hello\n"))
-        assertFalse(hasExactDuplicate(store, "Hello"))
-        assertEquals(1, stored.size)
+        val archived = Capture("archived", "Hello\n", CaptureKind.NOTE, 2, archived = true)
+        val trashed = archived.copy(id = "trashed", trashed = true)
+        stored.addAll(listOf(archived, trashed, Capture("other", "Hello\nmore", CaptureKind.NOTE, 3)))
+        assertEquals(mapOf(InboxDestination.INBOX to 1, InboxDestination.ARCHIVE to 1, InboxDestination.TRASH to 1), exactDuplicateCounts(store, "Hello\n"))
+        assertEquals(3, exactDuplicateCounts(store, "Hello\n").values.sum())
+        assertTrue(exactDuplicateCounts(store, "hello\n").isEmpty())
+        assertTrue(exactDuplicateCounts(store, "Hello").isEmpty())
+        assertEquals(4, stored.size)
         store.capture(Capture("2", "Hello\n", CaptureKind.NOTE, 2))
-        assertEquals(2, stored.size)
+        assertEquals(5, stored.size)
     }
 
     @Test fun preservesInputAndClassifiesConservatively() {
