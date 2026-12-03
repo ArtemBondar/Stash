@@ -6,6 +6,8 @@ The application uses a fixed `local` database partition, not an account. Synchro
 
 On desktop, **Export JSON** saves the local database recovery snapshot, including archived and trashed items, organization state, and pending offline mutations. Choose a new file name: existing files are never replaced. The snapshot is readable by anyone with the file; keep it private. Export runs locally without network access, and import is not yet implemented.
 
+Android can receive plain text and URLs from another app’s Share menu using **Save to Stash**. The share screen confirms only after the local item and outbox entry are committed; if saving fails, select and copy the text or retry. Retrying after activity recreation uses the same capture ID. File and image shares are not supported, and a share containing a file is rejected instead of silently dropping it. Android can still terminate the share activity before it saves; share again if no confirmation appears. Capture latency on a physical device has not been measured.
+
 After a quick capture is saved locally, **Undo last capture** moves it to Trash, where it can be restored. The undo control lasts for the current app session and refers to the latest successful quick capture.
 
 Quick capture’s optional duplicate check counts exact matches in Inbox, Archive and Trash and offers a search in each location. Searching may also return partial or case-insensitive matches; the draft remains available to save.
