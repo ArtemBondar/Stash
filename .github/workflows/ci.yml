@@ -68,7 +68,7 @@ jobs:
       - run: ./kotlin build -m webApp
 
   android:
-    name: Android build
+    name: Android tests and build
     needs: changes
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
@@ -85,6 +85,9 @@ jobs:
           key: linux-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', '**/module.yaml') }}
           restore-keys: |
             linux-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+      - run: ./kotlin test -m androidApp -p android
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/stash-kotlin-cache
       - run: ./kotlin build -p android
         env:
           XDG_CACHE_HOME: ${{ runner.temp }}/stash-kotlin-cache
