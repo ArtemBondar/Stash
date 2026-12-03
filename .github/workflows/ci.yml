@@ -16,8 +16,61 @@ env:
   KOTLIN_CLI_NO_WELCOME_BANNER: '1'
 
 jobs:
+  changes:
+    name: Detect changed targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      jvm: ${{ steps.paths.outputs.jvm }}
+      android: ${{ steps.paths.outputs.android }}
+      web: ${{ steps.paths.outputs.web }}
+      ios: ${{ steps.paths.outputs.ios }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test path classification
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - id: paths
+        name: Select targets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/ci_paths.py
+
+  jvm:
+    name: JVM tests
+    needs: changes
+    if: needs.changes.outputs.jvm == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: ./kotlin test -p jvm
+
+  web:
+    name: Web tests and build
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: node webApp/test/markdown-export.mjs
+      - run: node webApp/test/offline-status.mjs
+      - run: node webApp/test/service-worker.mjs
+      - run: ./kotlin build -m webApp
+
   android:
-    name: JVM tests and Android build
+    name: Android tests and build
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -32,9 +85,7 @@ jobs:
           key: linux-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', '**/module.yaml') }}
           restore-keys: |
             linux-maven-v1-${{ runner.os }}-${{ runner.arch }}-
-      - name: Test Markdown export
-        run: node webApp/test/markdown-export.mjs
-      - run: ./kotlin test -p jvm
+      - run: ./kotlin test -m androidApp -p android
         env:
           XDG_CACHE_HOME: ${{ runner.temp }}/stash-kotlin-cache
       - run: ./kotlin build -p android
@@ -51,6 +102,8 @@ jobs:
 
   ios:
     name: iOS simulator tests and build
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -81,3 +134,46 @@ jobs:
           path: ios-simulator.zip
           if-no-files-found: error
           overwrite: true
+
+  result:
+    name: CI result
+    if: always()
+    needs: [changes, jvm, android, web, ios]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all selected jobs to pass
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          JVM_SELECTED: ${{ needs.changes.outputs.jvm }}
+          JVM_RESULT: ${{ needs.jvm.result }}
+          ANDROID_SELECTED: ${{ needs.changes.outputs.android }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          WEB_SELECTED: ${{ needs.changes.outputs.web }}
+          WEB_RESULT: ${{ needs.web.result }}
+          IOS_SELECTED: ${{ needs.changes.outputs.ios }}
+          IOS_RESULT: ${{ needs.ios.result }}
+        run: |
+          [[ "$CHANGES" == success ]] || exit 1
+          for target in JVM ANDROID WEB IOS; do
+            selected="${target}_SELECTED"
+            result="${target}_RESULT"
+            if [[ "${!selected}" == true && "${!result}" == success ]] ||
+               [[ "${!selected}" == false && "${!result}" == skipped ]]; then
+              continue
+            fi
+            echo "$target: selected=${!selected}, result=${!result}" >&2
+            exit 1
+          done
+
+  legacy_required_check:
+    # Preserve the existing required check name while branch rules migrate to CI result.
+    name: JVM tests and Android build
+    if: always()
+    needs: result
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.result.result }}
+        run: test "$RESULT" = success

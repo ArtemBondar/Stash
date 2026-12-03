@@ -55,7 +55,7 @@ After building, `node webApp/test/browser.mjs` runs a headless Chrome integratio
 
 ## Pull requests and release candidates
 
-GitHub Actions runs the JVM tests, Android build, iOS simulator tests, and iOS simulator build when a pull request opens, reopens, or receives new commits.
+GitHub Actions selects checks based on changed paths when a pull request opens, reopens, or receives new commits. Shared code, build configuration, workflow changes, and unknown paths run every check; documentation-only changes skip platform jobs. The **CI result** check summarizes the selected jobs and should be required in branch protection. Release candidates always run all checks.
 
 Once the release workflow reaches `main`, use **Actions → Release → Run workflow**, select `main`, and enter a new version such as `v0.1.0`. The workflow reruns the checks and creates a draft GitHub release for that commit with the Android debug APK and the iOS simulator app archive. Release maintainers can review the draft and publish it manually. Signed device builds, desktop installers, web deployment, and app store uploads require future packaging work.
 
