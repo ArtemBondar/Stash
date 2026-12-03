@@ -481,18 +481,26 @@ globalThis.stashTags = async () => {
     tx.onabort = () => reject(tx.error || new Error('Read was aborted.'));
   });
 };
+// Mutations are returned in IndexedDB's auto-increment sequence order.
+function activeTagIds(mutations, deletions) {
+  const deleted = new Set(deletions.filter(d => d.profile === 'local').map(d => d.tagId));
+  const latest = new Map();
+  for (const mutation of mutations) if (mutation.profile === 'local') {
+    if (!latest.has(mutation.itemId)) latest.set(mutation.itemId, new Map());
+    latest.get(mutation.itemId).set(mutation.tagId, mutation.present);
+  }
+  return new Map([...latest].map(([itemId, tags]) => [itemId,
+    [...tags].filter(([tagId, present]) => present && !deleted.has(tagId)).map(([tagId]) => tagId)]));
+}
 globalThis.stashItemTags = async () => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['tagMutations', 'tagDeletions']), request = tx.objectStore('tagMutations').getAll(), deletions = tx.objectStore('tagDeletions').getAll();
     tx.oncomplete = () => {
-      const latest = new Map();
-      for (const m of request.result) if (m.profile === 'local') {
-        if (!latest.has(m.itemId)) latest.set(m.itemId, new Map());
-        latest.get(m.itemId).set(m.tagId, m.present);
-      }
       const rows = [];
-      for (const [itemId, tags] of latest) for (const [tagId, present] of tags) if (present && !deletions.result.some(d => d.profile === 'local' && d.tagId === tagId)) rows.push([encode(itemId), encode(tagId)].join('\t'));
+      for (const [itemId, tagIds] of activeTagIds(request.result, deletions.result)) {
+        for (const tagId of tagIds) rows.push([encode(itemId), encode(tagId)].join('\t'));
+      }
       resolve(rows.join('\n'));
     };
     tx.onabort = () => reject(tx.error || new Error('Read was aborted.'));
@@ -543,14 +551,17 @@ globalThis.stashExport = async () => {
 // Markdown includes a readable copy and JSON metadata for exact text recovery.
 globalThis.stashExportMarkdown = async () => {
   const db = await openDatabase();
-  const tx = db.transaction(['items'], 'readonly');
+  const tx = db.transaction(['items', 'tagMutations', 'tagDeletions'], 'readonly');
   const items = tx.objectStore('items').getAll();
+  const mutations = tx.objectStore('tagMutations').getAll();
+  const deletions = tx.objectStore('tagDeletions').getAll();
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => {
       try {
+        const tags = activeTagIds(mutations.result, deletions.result);
         const sections = items.result.filter(item => item.profile === 'local').map(item => {
           const record = {id: item.id, text: item.text, kind: item.kind, createdAt: item.createdAt,
-            favorite: !!item.favorite, readLater: !!item.readLater, archived: !!item.archived, trashed: !!item.trashed, collectionId: item.collectionId || null};
+            favorite: !!item.favorite, readLater: !!item.readLater, archived: !!item.archived, trashed: !!item.trashed, collectionId: item.collectionId || null, tagIds: tags.get(item.id) || []};
           let longest = 2;
           for (const match of item.text.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
           const fence = '`'.repeat(longest + 1);

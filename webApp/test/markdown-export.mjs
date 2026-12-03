@@ -9,11 +9,21 @@ const items = [
   {id:'c', text:'other profile', kind:'NOTE', createdAt:3, profile:'other'},
   {id:'d', text:'unpaired \ud800', kind:'NOTE', createdAt:4, profile:'local'},
 ];
+const mutations = [
+  {itemId:'a', tagId:'kept', profile:'local', present:true},
+  {itemId:'a', tagId:'removed', profile:'local', present:true},
+  {itemId:'a', tagId:'removed', profile:'local', present:false},
+  {itemId:'a', tagId:'deleted', profile:'local', present:true},
+  {itemId:'a', tagId:'other', profile:'other', present:true},
+  {itemId:'b', tagId:'second', profile:'local', present:true},
+];
+const deletions = [{tagId:'deleted', profile:'local'}, {tagId:'second', profile:'other'}];
 let downloaded;
 let filename;
 let abort = false;
 const db = { transaction() {
-  const tx = { objectStore() { return { getAll() { const request = {result:items}; queueMicrotask(() => abort ? tx.onabort() : tx.oncomplete()); return request; } }; } };
+  const tx = { objectStore(name) { return { getAll() { return {result: {items, tagMutations: mutations, tagDeletions: deletions}[name]}; } }; } };
+  queueMicrotask(() => abort ? tx.onabort() : tx.oncomplete());
   return tx;
 } };
 const context = { indexedDB: { open() { const request = {result:db}; queueMicrotask(() => request.onsuccess()); return request; } }, Blob, queueMicrotask,
@@ -25,6 +35,9 @@ const markdown = await downloaded.text();
 assert.equal(filename, 'stash-export.md');
 const records = markdown.split('\n').filter(line => line.startsWith('{\"id\":')).map(JSON.parse);
 assert.deepEqual(records.map(record => record.text), items.filter(item => item.profile === 'local').map(item => item.text));
+assert.deepEqual(records[0].tagIds, ['kept']);
+assert.deepEqual(records[1].tagIds, ['second']);
+assert.deepEqual(records[2].tagIds, []);
 assert.match(markdown, /line one\n```\nline two/);
 assert.match(markdown, /"text":"line one\\n```\\nline two\\n"/);
 assert.match(markdown, /"trashed":true/);

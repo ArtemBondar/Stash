@@ -136,7 +136,7 @@ fun main() {
             Button(onClick = { persist({ status = it }, { status = it }) }) { Text("Protect storage") }
             Row { Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export JSON") }
                 Button(onClick = { exportMarkdown({ status = it }, { status = "Export failed: $it" }) }) { Text("Export Markdown") } }
-            Text("JSON includes pending changes; Markdown contains item state and original text.", Modifier.padding(horizontal = 16.dp))
+            Text("JSON includes pending changes; Markdown contains item state, tag IDs and original text.", Modifier.padding(horizontal = 16.dp))
             Text(status, Modifier.padding(horizontal = 16.dp))
             Text(offline, Modifier.padding(horizontal = 16.dp))
             App(store, openLink = ::openLink)
