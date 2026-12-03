@@ -52,6 +52,10 @@ public enum RecoveryExport {
     }
 }
 
+public enum MarkdownExport {
+    public static func document(markdown: String) -> Data { Data(markdown.utf8) }
+}
+
 /// Cross-process file queue. Call acknowledge only after the database transaction commits.
 public struct HandoffQueue {
     private let root: URL
