@@ -94,8 +94,14 @@ interface CaptureStore {
     suspend fun setTrashed(itemId: String, trashed: Boolean, mutationId: String)
 }
 
-internal suspend fun hasExactDuplicate(store: CaptureStore, text: String): Boolean =
-    store.items(text).any { it.text == text }
+internal suspend fun exactDuplicateCounts(store: CaptureStore, text: String): Map<InboxDestination, Int> =
+    store.items(text).filter { it.text == text }.groupingBy {
+        when {
+            it.trashed -> InboxDestination.TRASH
+            it.archived -> InboxDestination.ARCHIVE
+            else -> InboxDestination.INBOX
+        }
+    }.eachCount()
 
 // Remembers an uncertain write so a retry uses the original ID and timestamp.
 class CaptureDraft {

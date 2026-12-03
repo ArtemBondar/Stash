@@ -281,9 +281,18 @@ try {
     await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Link or text');
     await send('Input.insertText', {text:'Captured via UI'});
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Captured via UI'), 'duplicate draft');
+    await evaluate(`(async () => { await stashCapture('archived-copy', 'Captured via UI', 'NOTE', 3, 'local'); await stashSetArchived('archived-copy', true, 'archive-copy'); await stashCapture('trashed-copy', 'Captured via UI', 'NOTE', 4, 'local'); await stashSetTrashed('trashed-copy', true, 'trash-copy'); })()`);
     await checkForResult('An exact match already exists. You can still save.');
+    for (const label of ['Search Inbox (1 exact match)', 'Search Archive (1 exact match)', 'Search Trash (1 exact match)']) {
+      await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === label), label);
+    }
+    await clickControl(n => n.name?.value === 'Search Archive (1 exact match)');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Captured via UI' && n.role?.value === 'button'), 'archived duplicate result');
+    await clickControl(n => n.name?.value === 'Captured via UI' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Restore to Inbox'), 'review archived duplicate');
+    assert.ok((await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Captured via UI'), 'draft retained');
     await clickControl(n => n.role?.value === 'button' && n.name?.value === 'Save to Inbox');
-    await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const all = tx.objectStore('items').getAll(); tx.oncomplete = () => resolve(all.result.filter(i => i.text === 'Captured via UI').length === 2); tx.onabort = reject; }); })()`), 'duplicate capture');
+    await until(() => evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction('items'); const all = tx.objectStore('items').getAll(); tx.oncomplete = () => resolve(all.result.filter(i => i.text === 'Captured via UI').length === 4); tx.onabort = reject; }); })()`), 'duplicate capture');
     console.log('PASS: optional duplicate check and saving an exact duplicate');
   } else {
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'button' && n.name?.value === 'Add to favorites'), 'favorite control');
