@@ -50,6 +50,38 @@ class CapturePersistenceTest {
         } finally { db.close(); directory.toFile().deleteRecursively() }
     }
 
+    @Test fun markdownExportsAllLocalItemsAndCurrentState() = runBlocking {
+        val directory = Files.createTempDirectory("stash-markdown")
+        val db = Room.databaseBuilder<StashDatabase>(directory.resolve("stash.db").toString()).setDriver(BundledSQLiteDriver()).build()
+        try {
+            val store = RoomCaptureStore(db)
+            val original = "quote \" and newline\n````\n🌍"
+            store.capture(Capture("item", original, CaptureKind.NOTE, 42))
+            store.capture(Capture("trash", "other", CaptureKind.NOTE, 43))
+            db.dao().insert(CaptureRow("foreign", "private", CaptureKind.NOTE, 44, "other"))
+            store.setFavorite("item", true, "favorite")
+            store.setReadLater("item", true, "later")
+            store.setArchived("item", true, "archive")
+            store.setTrashed("trash", true, "trash-mutation")
+            store.createCollection("collection", "Ideas")
+            store.setCollection("item", "collection", "assignment")
+            store.createTag("tag", "Work")
+            store.setTag("item", "tag", true, "tag-assignment")
+            val markdown = store.exportMarkdown()
+            val records = Regex("(?m)^\\{.*\\}$").findAll(markdown).map { Json.parseToJsonElement(it.value).jsonObject }.toList()
+            assertEquals(2, records.size)
+            val item = records.single { it.getValue("id").jsonPrimitive.content == "item" }
+            assertEquals(original, item.getValue("text").jsonPrimitive.content)
+            assertEquals(true, item.getValue("favorite").jsonPrimitive.boolean)
+            assertEquals(true, item.getValue("readLater").jsonPrimitive.boolean)
+            assertEquals(true, item.getValue("archived").jsonPrimitive.boolean)
+            assertEquals("collection", item.getValue("collectionId").jsonPrimitive.content)
+            assertEquals("tag", item.getValue("tagIds").jsonArray.single().jsonPrimitive.content)
+            assertEquals(true, records.single { it.getValue("id").jsonPrimitive.content == "trash" }.getValue("trashed").jsonPrimitive.boolean)
+            kotlin.test.assertTrue(markdown.contains("`````text\n$original\n`````"))
+        } finally { db.close(); directory.toFile().deleteRecursively() }
+    }
+
     @Test fun deletingTagPreservesItemsAndOtherTagsAcrossReopen() = runBlocking {
         val directory = Files.createTempDirectory("stash-tag-delete")
         val path = directory.resolve("stash.db").toString()

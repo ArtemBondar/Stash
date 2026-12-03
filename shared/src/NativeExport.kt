@@ -143,3 +143,39 @@ data class NativeExportSnapshot(
         })
     }.toString()
 }
+
+// Markdown is a readable snapshot; JSON export remains the recovery format.
+fun NativeExportSnapshot.toMarkdown(): String {
+    val favoritesByItem = favorites.associate { it.itemId to it.favorite }
+    val readLaterByItem = readLaters.associate { it.itemId to it.readLater }
+    val archivedByItem = archivedStates.associate { it.itemId to it.archived }
+    val trashedByItem = trashedStates.associate { it.itemId to it.trashed }
+    val collectionsByItem = collectionAssignments.associate { it.itemId to it.collectionId }
+    val deletedTags = tagDeletions.map { it.tagId }.toSet()
+    val tagMembership = mutableMapOf<Pair<String, String>, Boolean>()
+    tagMutations.sortedBy { it.sequence }.forEach { tagMembership[it.itemId to it.tagId] = it.present }
+    return buildString {
+        append("# Stash export\n\n")
+        for (item in captures) {
+            val record = buildJsonObject {
+                put("id", item.id)
+                put("text", item.text)
+                put("kind", item.kind.name)
+                put("createdAt", item.createdAt)
+                put("favorite", favoritesByItem[item.id] ?: false)
+                put("readLater", readLaterByItem[item.id] ?: false)
+                put("archived", archivedByItem[item.id] ?: false)
+                put("trashed", trashedByItem[item.id] ?: false)
+                put("collectionId", collectionsByItem[item.id])
+                put("tagIds", JsonArray(tagMembership.filter { (key, present) ->
+                    key.first == item.id && present && key.second !in deletedTags
+                }.keys.map { JsonPrimitive(it.second) }))
+            }.toString().map { character ->
+                if (character.isSurrogate()) "\\u" + character.code.toString(16).padStart(4, '0') else character.toString()
+            }.joinToString("")
+            val longest = Regex("`+").findAll(item.text + record).maxOfOrNull { it.value.length } ?: 0
+            val fence = "`".repeat(maxOf(3, longest + 1))
+            append("## Item\n\n${fence}text\n${item.text}\n$fence\n\nExact record (JSON):\n\n${fence}json\n$record\n$fence\n")
+        }
+    }
+}

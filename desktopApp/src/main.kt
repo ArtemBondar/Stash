@@ -44,9 +44,9 @@ fun main(args: Array<String>) {
                     var exporting by remember { mutableStateOf(false) }
                     var exportStatus by remember { mutableStateOf<String?>(null) }
                     Column {
-                        Button(enabled = !exporting, onClick = {
-                            val dialog = FileDialog(window, "Save JSON backup", FileDialog.SAVE).apply {
-                                file = "stash-backup.json"
+                        fun export(markdown: Boolean) {
+                            val dialog = FileDialog(window, if (markdown) "Save Markdown export" else "Save JSON backup", FileDialog.SAVE).apply {
+                                file = if (markdown) "stash-export.md" else "stash-backup.json"
                                 isVisible = true
                             }
                             val name = dialog.file
@@ -57,9 +57,9 @@ fun main(args: Array<String>) {
                                 exportStatus = null
                                 scope.launch {
                                     try {
-                                        val json = store.exportJson()
-                                        withContext(Dispatchers.IO) { writeExport(File(directory, name).toPath(), json) }
-                                        exportStatus = "JSON backup saved."
+                                        val content = if (markdown) store.exportMarkdown() else store.exportJson()
+                                        withContext(Dispatchers.IO) { writeExport(File(directory, name).toPath(), content) }
+                                        exportStatus = if (markdown) "Markdown export saved." else "JSON backup saved."
                                     } catch (e: kotlinx.coroutines.CancellationException) { throw e
                                     } catch (e: FileAlreadyExistsException) {
                                         exportStatus = "File already exists. Choose a different name."
@@ -68,7 +68,9 @@ fun main(args: Array<String>) {
                                     } finally { exporting = false }
                                 }
                             }
-                        }) { Text(if (exporting) "Exporting…" else "Export JSON") }
+                        }
+                        Button(enabled = !exporting, onClick = { export(false) }) { Text("Export JSON") }
+                        Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
                         exportStatus?.let { Text(it) }
                         App(store)
                     }
