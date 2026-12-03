@@ -15,6 +15,11 @@ final class ExportUITests: XCTestCase {
         export.tap()
         XCTAssertTrue(share.waitForExistence(timeout: 15), "System share sheet should open")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        let markdown = app.buttons["Export Markdown"]
+        XCTAssertTrue(markdown.waitForExistence(timeout: 10))
+        markdown.tap()
+        XCTAssertTrue(share.waitForExistence(timeout: 15), "Markdown share sheet should open")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         let draft = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Link or text")).firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 10))
         draft.tap()

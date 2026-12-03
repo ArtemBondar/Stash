@@ -15,11 +15,15 @@ struct ComposeView: UIViewControllerRepresentable {
         weak var controller: UIViewController?
 
         static func prepare(database: String, queue: String) -> String? {
+            guard let data = try? RecoveryExport.document(databaseJSON: database, handoffJSON: queue) else { return nil }
+            return prepare(data: data, name: "Stash-export.json")
+        }
+
+        static func prepare(data: Data, name: String) -> String? {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("stash-export-" + UUID().uuidString, isDirectory: true)
             do {
-                let data = try RecoveryExport.document(databaseJSON: database, handoffJSON: queue)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-                let file = directory.appendingPathComponent("Stash-export.json")
+                let file = directory.appendingPathComponent(name)
                 try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 return file.path
             } catch {
@@ -56,6 +60,8 @@ struct ComposeView: UIViewControllerRepresentable {
             return String(data: bytes, encoding: .utf8)
         }, prepareExport: { database, queue in
             Coordinator.prepare(database: database, queue: queue)
+        }, prepareMarkdown: { markdown in
+            Coordinator.prepare(data: MarkdownExport.document(markdown: markdown), name: "Stash-export.md")
         }, shareExport: { [weak coordinator] path in
             KotlinBoolean(value: coordinator?.share(path: path) ?? false)
         })

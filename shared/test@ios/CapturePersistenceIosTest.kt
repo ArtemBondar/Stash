@@ -58,6 +58,23 @@ class CapturePersistenceIosTest {
             assertEquals(listOf("tag-deletion"), tables.getValue("TagDeletion").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
             assertEquals(listOf("delete-id"), tables.getValue("CollectionDeletion").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
             assertEquals(1, tables.getValue("OutboxEntry").jsonArray.size)
+            val store = RoomCaptureStore(reopened)
+            val original = "Привіт\n````\n🌍"
+            store.capture(Capture("trashed", original, CaptureKind.NOTE, 2))
+            store.setTrashed("trashed", true, "trash-id")
+            store.setArchived("id", true, "archive-id")
+            val markdown = store.exportMarkdown()
+            val records = Regex("(?m)^\\{.*\\}$").findAll(markdown)
+                .map { Json.parseToJsonElement(it.value).jsonObject }.toList()
+            assertEquals(setOf("id", "trashed"), records.map { it.getValue("id").jsonPrimitive.content }.toSet())
+            val record = records.single { it.getValue("id").jsonPrimitive.content == "trashed" }
+            assertEquals(original, record.getValue("text").jsonPrimitive.content)
+            assertEquals(true, record.getValue("trashed").jsonPrimitive.boolean)
+            val archived = records.single { it.getValue("id").jsonPrimitive.content == "id" }
+            assertEquals(true, archived.getValue("favorite").jsonPrimitive.boolean)
+            assertEquals(true, archived.getValue("archived").jsonPrimitive.boolean)
+            assertEquals("ideas", archived.getValue("tagIds").jsonArray.single().jsonPrimitive.content)
+            kotlin.test.assertTrue(markdown.contains("`````text\n$original\n`````"))
             RoomCaptureStore(reopened).deleteCollection("reading", "delete-id")
         } finally {
             reopened.close()

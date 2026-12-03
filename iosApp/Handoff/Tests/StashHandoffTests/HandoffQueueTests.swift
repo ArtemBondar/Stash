@@ -97,6 +97,13 @@ final class HandoffQueueTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: quarantine), corrupt)
         XCTAssertEqual(try queue.pending(), [item])
     }
+    func testMarkdownDocumentPreservesTextAndUnicodeBytes() throws {
+        let markdown = "# Stash export\n\n```text\nПривіт 🌍\n```\n"
+        let data = MarkdownExport.document(markdown: markdown)
+        XCTAssertEqual(data, Data(markdown.utf8))
+        XCTAssertEqual(String(data: data, encoding: .utf8), markdown)
+    }
+
     func testSharedTextNormalizesProviderRepresentations() {
         XCTAssertEqual(sharedText(from: "plain"), "plain")
         XCTAssertEqual(sharedText(from: NSAttributedString(string: "attributed")), "attributed")
