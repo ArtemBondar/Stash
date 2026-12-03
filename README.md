@@ -6,6 +6,8 @@ The application uses a fixed `local` database partition, not an account. Synchro
 
 On desktop, **Export JSON** saves the local database recovery snapshot, including archived and trashed items, organization state, and pending offline mutations. Choose a new file name: existing files are never replaced. The snapshot is readable by anyone with the file; keep it private. Export runs locally without network access, and import is not yet implemented.
 
+After a quick capture is saved locally, **Undo last capture** moves it to Trash, where it can be restored. The undo control lasts for the current app session and refers to the latest successful quick capture.
+
 Quick capture’s optional duplicate check counts exact matches in Inbox, Archive and Trash and offers a search in each location. Searching may also return partial or case-insensitive matches; the draft remains available to save.
 
 The library’s Unfiled view shows active items without a collection, including items with tags. Archived and trashed items remain in their respective views.

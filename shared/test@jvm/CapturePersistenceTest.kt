@@ -12,6 +12,24 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class CapturePersistenceTest {
+    @Test fun undoCaptureIsDurableAndRetriesWithoutRepeatingTheMutation() = runBlocking {
+        val directory = Files.createTempDirectory("stash-capture-undo")
+        val db = Room.databaseBuilder<StashDatabase>(directory.resolve("stash.db").toString()).setDriver(BundledSQLiteDriver()).build()
+        try {
+            val store = RoomCaptureStore(db)
+            val item = Capture("item", "keep original\n", CaptureKind.NOTE, 1)
+            store.capture(item)
+            val undo = CaptureUndo(item.id, "undo")
+            undo.moveToTrash(store)
+            undo.moveToTrash(store)
+            assertEquals(item.copy(trashed = true), store.items().single())
+            assertEquals(listOf("undo"), db.dao().trashedMutations().map { it.id })
+            store.setTrashed(item.id, false, "restore")
+            assertFailsWith<IllegalStateException> { undo.moveToTrash(store) }
+            assertEquals(item, store.items().single())
+        } finally { db.close(); directory.toFile().deleteRecursively() }
+    }
+
     @Test fun exportIncludesOfflineChangesAndAllItemsButNotOtherProfiles() = runBlocking {
         val directory = Files.createTempDirectory("stash-export")
         val db = Room.databaseBuilder<StashDatabase>(directory.resolve("stash.db").toString()).setDriver(BundledSQLiteDriver()).build()

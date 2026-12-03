@@ -103,6 +103,14 @@ internal suspend fun exactDuplicateCounts(store: CaptureStore, text: String): Ma
         }
     }.eachCount()
 
+// Reuse the mutation ID when a committed undo is reported as a failure.
+internal data class CaptureUndo(val itemId: String, val mutationId: String) {
+    suspend fun moveToTrash(store: CaptureStore) {
+        store.setTrashed(itemId, true, mutationId)
+        check(store.items().any { it.id == itemId && it.trashed }) { "Capture is no longer in Trash." }
+    }
+}
+
 // Remembers an uncertain write so a retry uses the original ID and timestamp.
 class CaptureDraft {
     var text: String = ""

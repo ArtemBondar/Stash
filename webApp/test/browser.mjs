@@ -69,7 +69,28 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (process.argv.includes('--unfiled-only')) {
+  if (process.argv.includes('--undo-only')) {
+    await send('Network.enable');
+    await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
+    await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Link or text');
+    await send('Input.insertText', {text:'Undo this capture'});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Undo this capture'), 'undo draft');
+    await clickControl(n => n.name?.value === 'Save to Inbox' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Undo last capture'), 'durable save and undo control');
+    await evaluate(`globalThis.realSetTrashed = stashSetTrashed; globalThis.failUndoOnce = true; globalThis.stashSetTrashed = async (...args) => { await realSetTrashed(...args); if (failUndoOnce) { failUndoOnce = false; throw new Error('uncertain result'); } };`);
+    await clickControl(n => n.name?.value === 'Undo last capture');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Could not move capture to Trash. Please try again.'), 'uncertain undo result');
+    await clickControl(n => n.name?.value === 'Undo last capture');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Capture moved to Trash. You can restore it there.'), 'undo retry');
+    assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return new Promise((resolve, reject) => { const tx = db.transaction(['items', 'trashedMutations']); const items = tx.objectStore('items').getAll(); const mutations = tx.objectStore('trashedMutations').getAll(); tx.oncomplete = () => { const item = items.result.find(i => i.text === 'Undo this capture'); resolve(!!item?.trashed && mutations.result.filter(m => m.itemId === item.id).length === 1); }; tx.onabort = reject; }); })()`), true);
+    await clickControl(n => n.name?.value === 'Trash' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Undo this capture'), 'undo item in trash');
+    await clickControl(n => n.name?.value === 'Undo this capture' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Restore from Trash'), 'restore action');
+    await clickControl(n => n.name?.value === 'Restore from Trash');
+    await until(() => evaluate(`(async () => { const db = await openDatabase(); return new Promise((resolve, reject) => { const tx = db.transaction('items'); const items = tx.objectStore('items').getAll(); tx.oncomplete = () => resolve(items.result.some(i => i.text === 'Undo this capture' && !i.trashed)); tx.onabort = reject; }); })()`), 'restored item');
+    console.log('PASS: offline undo retries safely and remains restorable');
+  } else if (process.argv.includes('--unfiled-only')) {
     await evaluate(`(async () => { await stashCreateCollection('reading', 'Reading'); await stashSetCollection('legacy', 'reading', 'filed'); })()`);
     await send('Network.enable');
     await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});

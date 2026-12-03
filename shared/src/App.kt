@@ -106,6 +106,10 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     var loadFailed by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var undoCapture by remember { mutableStateOf<CaptureUndo?>(null) }
+    var undoError by remember { mutableStateOf(false) }
+    var undoComplete by remember { mutableStateOf(false) }
+    LaunchedEffect(store) { undoCapture = null; undoError = false; undoComplete = false }
     var favoriteSaving by remember { mutableStateOf(false) }
     var favoriteError by remember { mutableStateOf(false) }
     var readLaterSaving by remember { mutableStateOf(false) }
@@ -186,6 +190,9 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
         scope.launch {
             try {
                 store.capture(capture)
+                undoCapture = CaptureUndo(capture.id, Uuid.random().toString())
+                undoError = false
+                undoComplete = false
                 saved = draft.committed(capture, savedRevision)
                 if (fieldValue.text != draft.text) fieldValue = TextFieldValue(draft.text)
                 generation.invalidate()
@@ -273,6 +280,28 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                 refreshVersion++
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 trashError = true
+            } finally { trashSaving = false }
+        }
+    }
+    val undoLastCapture: () -> Unit = undo@{
+        val pending = undoCapture ?: return@undo
+        if (saving || trashSaving) return@undo
+        trashSaving = true
+        undoError = false
+        scope.launch {
+            try {
+                pending.moveToTrash(store)
+                if (undoCapture == pending) {
+                    undoCapture = null
+                    undoComplete = true
+                    saved = false
+                }
+                if (selectedId == pending.itemId) selectedId = null
+                generation.invalidate()
+                loading = true
+                refreshVersion++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (undoCapture == pending) undoError = true
             } finally { trashSaving = false }
         }
     }
@@ -449,7 +478,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                             DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null)
                             CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() })
                             TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }, { pendingTagDeletion = it to Uuid.random().toString(); tagError = null })
-                            CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate, duplicateCounts, reviewDuplicates)
+                            CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate, duplicateCounts, reviewDuplicates, undoCapture != null, trashSaving, undoError, undoComplete, undoLastCapture)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, tags, itemTags, tagSaving, toggleTag, openLink, selectedId) { selectedId = it }
@@ -472,7 +501,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate, duplicateCounts, reviewDuplicates) } }
+                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate, duplicateCounts, reviewDuplicates, undoCapture != null, trashSaving, undoError, undoComplete, undoLastCapture) } }
                         item { DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null) }
                         item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() }) }
                         item { TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }, { pendingTagDeletion = it to Uuid.random().toString(); tagError = null }) }
@@ -561,6 +590,7 @@ private fun CaptureEditor(
     fieldValue: TextFieldValue, onTextChange: (TextFieldValue) -> Unit, saving: Boolean, saved: Boolean,
     error: String?, onSave: () -> Unit, duplicateChecking: Boolean, duplicateStatus: String?, onCheckDuplicate: () -> Unit,
     duplicateCounts: Map<InboxDestination, Int>, onReviewDuplicates: (InboxDestination) -> Unit,
+    canUndo: Boolean, undoing: Boolean, undoError: Boolean, undoComplete: Boolean, onUndo: () -> Unit,
 ) {
     val text = fieldValue.text
     var shortcutArmed by remember { mutableStateOf(false) }
@@ -599,6 +629,9 @@ private fun CaptureEditor(
         }
     }
     if (saved) Text("Saved locally")
+    if (canUndo) Button(enabled = !saving && !undoing, onClick = onUndo, modifier = Modifier.heightIn(min = MinimumTouchTarget)) { Text("Undo last capture") }
+    if (undoError) Text("Could not move capture to Trash. Please try again.", color = MaterialTheme.colorScheme.error)
+    if (undoComplete) Text("Capture moved to Trash. You can restore it there.")
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
