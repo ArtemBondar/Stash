@@ -135,6 +135,16 @@ class CaptureShortcutTest {
 }
 
 class InboxDestinationTest {
+    @Test fun unfiledShowsActiveItemsWithoutACollection() {
+        val note = Capture("note", "unfiled", CaptureKind.NOTE, 1)
+        val link = Capture("link", "https://example.com", CaptureKind.LINK, 2)
+        val filed = note.copy(id = "filed", collectionId = "collection")
+        val archived = note.copy(id = "archived", archived = true)
+        val trashed = note.copy(id = "trashed", trashed = true)
+        assertEquals(listOf(note, link), InboxDestination.UNFILED.filter(listOf(note, filed, archived, link, trashed)))
+        assertEquals(listOf(filed.copy(collectionId = null)), InboxDestination.UNFILED.filter(listOf(filed.copy(collectionId = null))))
+    }
+
     @Test fun trashHidesItemsAndRestorePreservesTheirPreviousDestination() {
         val archived = Capture("a", "saved", CaptureKind.NOTE, 1, favorite = true, readLater = true, archived = true)
         val trashed = archived.copy(trashed = true)
