@@ -50,7 +50,7 @@ try {
   async function evaluate(expression) { const result = await send('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true}); if (result.exceptionDetails) throw new Error(result.exceptionDetails.text); return result.result.value; }
   await send('Runtime.enable'); await send('Log.enable');
   await until(() => evaluate("location.pathname === '/seed' && document.readyState === 'complete'"), 'seed page');
-  await evaluate(`new Promise((resolve, reject) => { const request = indexedDB.open('stash', 1); request.onupgradeneeded = () => { const db = request.result; const items = db.createObjectStore('items', {keyPath:'id'}); const outbox = db.createObjectStore('outbox', {keyPath:'id'}); items.add({id:'legacy', text:'legacy item', kind:'NOTE', createdAt:1, profile:'local'}); outbox.add({id:'legacy', itemId:'legacy', profile:'local'}); }; request.onsuccess = () => { request.result.close(); resolve(true); }; request.onerror = () => reject(request.error); })`);
+  await evaluate(`new Promise((resolve, reject) => { const request = indexedDB.open('stash', 1); request.onupgradeneeded = () => { const db = request.result; const items = db.createObjectStore('items', {keyPath:'id'}); const outbox = db.createObjectStore('outbox', {keyPath:'id'}); items.add({id:'legacy', text:'legacy item', kind:'NOTE', createdAt:1, profile:'local'}); if (${process.argv.includes('--sort-only')}) { items.add({id:'alpha', text:'alpha item', kind:'NOTE', createdAt:2, profile:'local'}); items.add({id:'zulu', text:'zulu item', kind:'NOTE', createdAt:3, profile:'local'}); } outbox.add({id:'legacy', itemId:'legacy', profile:'local'}); }; request.onsuccess = () => { request.result.close(); resolve(true); }; request.onerror = () => reject(request.error); })`);
   await send('Emulation.setDeviceMetricsOverride', {width:1000, height:1400, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
@@ -69,7 +69,24 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (process.argv.includes('--tags-only')) {
+  if (process.argv.includes('--sort-only')) {
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'zulu item'), 'seeded items');
+    await clickControl(n => n.name?.value === 'Sort: Newest first');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Sort: Oldest first'), 'oldest sort');
+    await clickControl(n => n.name?.value === 'Sort: Oldest first');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Sort: Text A–Z'), 'alphabetical sort');
+    const nodes = (await send('Accessibility.getFullAXTree')).nodes;
+    const positions = [];
+    for (const name of ['alpha item', 'legacy item', 'zulu item']) {
+      const node = nodes.find(n => n.name?.value === name);
+      assert.ok(node, `Missing ${name}`);
+      const {model} = await send('DOM.getBoxModel', {backendNodeId: node.backendDOMNodeId});
+      positions.push(model.border[1]);
+    }
+    assert.ok(positions[0] < positions[1] && positions[1] < positions[2], `Unexpected alphabetical positions: ${positions}`);
+    await clickControl(n => n.name?.value === 'Sort: Text A–Z');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Sort: Newest first'), 'sort cycle');
+  } else if (process.argv.includes('--tags-only')) {
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'migrated item');
     await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Tag name');
     await send('Input.insertText', {text:'Ideas'});

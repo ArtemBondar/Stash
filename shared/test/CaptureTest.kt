@@ -164,6 +164,18 @@ class InboxDestinationTest {
 }
 
 class InboxSortTest {
+    @Test fun alphabeticalSortUsesOriginalTextIgnoringCaseAndBreaksTiesById() {
+        val first = Capture("a", "APPLE\nsecond line", CaptureKind.NOTE, 5)
+        val second = Capture("b", "apple\nsecond line", CaptureKind.NOTE, 1)
+        val link = Capture("c", "https://example.com", CaptureKind.LINK, 2)
+        val last = Capture("d", "zebra", CaptureKind.NOTE, 3)
+        assertEquals(listOf(first, second, link, last), InboxSort.ALPHABETICAL.order(listOf(last, link, second, first)))
+        assertEquals(emptyList(), InboxSort.ALPHABETICAL.order(emptyList()))
+        assertEquals(InboxSort.OLDEST, InboxSort.NEWEST.next())
+        assertEquals(InboxSort.ALPHABETICAL, InboxSort.OLDEST.next())
+        assertEquals(InboxSort.NEWEST, InboxSort.ALPHABETICAL.next())
+    }
+
     @Test fun sortsByCreationTimeAndIdConsistently() {
         val older = Capture("a", "older", CaptureKind.NOTE, 1)
         val first = Capture("a", "same time", CaptureKind.NOTE, 2)

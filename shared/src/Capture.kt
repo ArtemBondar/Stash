@@ -20,11 +20,24 @@ enum class InboxDestination(val label: String, private val kind: CaptureKind?) {
 }
 
 enum class InboxSort(val label: String) {
-    NEWEST("Newest first"), OLDEST("Oldest first");
+    NEWEST("Newest first"), OLDEST("Oldest first"), ALPHABETICAL("Text A–Z");
+
+    fun next(): InboxSort = when (this) {
+        NEWEST -> OLDEST
+        OLDEST -> ALPHABETICAL
+        ALPHABETICAL -> NEWEST
+    }
 
     fun order(items: List<Capture>): List<Capture> {
-        val comparator = compareBy<Capture> { it.createdAt }.thenBy { it.id }
-        return items.sortedWith(if (this == OLDEST) comparator else comparator.reversed())
+        val byDate = compareBy<Capture> { it.createdAt }.thenBy { it.id }
+        val comparator = when (this) {
+            NEWEST -> byDate.reversed()
+            OLDEST -> byDate
+            ALPHABETICAL -> Comparator<Capture> { first, second ->
+                first.text.compareTo(second.text, ignoreCase = true).let { if (it != 0) it else first.id.compareTo(second.id) }
+            }
+        }
+        return items.sortedWith(comparator)
     }
 }
 
