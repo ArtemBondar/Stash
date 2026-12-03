@@ -1,22 +1,75 @@
 package org.example.stash
 
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 
 class MainActivity : ComponentActivity() {
+    private val exportJob = SupervisorJob()
+    private val exportScope = CoroutineScope(exportJob + Dispatchers.Main)
     private val database by lazy {
         Room.databaseBuilder<StashDatabase>(applicationContext, getDatabasePath("stash.db").absolutePath)
             .setDriver(BundledSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { App(androidx.compose.runtime.remember(database) { RoomCaptureStore(database) }) }
+        setContent {
+            val store = remember(database) { RoomCaptureStore(database) }
+            var exporting by remember { mutableStateOf(false) }
+            var status by remember { mutableStateOf<String?>(null) }
+            val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                if (uri != null && !exporting) {
+                    exporting = true
+                    status = null
+                    exportScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                writeRecoveryExport({ store.exportJson() }, { contentResolver.openOutputStream(uri, "w") })
+                            }
+                            status = "JSON backup saved."
+                        } catch (e: CancellationException) { throw e
+                        } catch (e: Exception) {
+                            status = "Could not save backup. The selected file may be incomplete. Please try again."
+                        } finally { exporting = false }
+                    }
+                }
+            }
+            Column(Modifier.safeDrawingPadding()) {
+                Button(enabled = !exporting, onClick = {
+                    status = null
+                    try { picker.launch("stash-backup.json") }
+                    catch (e: Exception) { status = "Could not open the save picker. Please try again." }
+                }) { Text(if (exporting) "Exporting…" else "Export JSON") }
+                Text("Backups contain your saved content. Choose a destination you trust.")
+                status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                App(store)
+            }
+        }
     }
     override fun onDestroy() {
         super.onDestroy()
-        database.close()
+        exportScope.cancel()
+        // A provider write can be blocking; wait for its coroutine before closing Room.
+        exportJob.invokeOnCompletion { database.close() }
     }
 }
