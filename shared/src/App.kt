@@ -70,7 +70,8 @@ private val RowShape = RoundedCornerShape(8.dp)
 @OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
 @Composable
 fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Boolean)? = null) {
-    var text by remember { mutableStateOf("") }
+    var fieldValue by remember { mutableStateOf(TextFieldValue("")) }
+    val text = fieldValue.text
     val draft = remember { CaptureDraft() }
     var query by remember { mutableStateOf("") }
     var collections by remember { mutableStateOf<List<StashCollection>>(emptyList()) }
@@ -182,7 +183,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             try {
                 store.capture(capture)
                 saved = draft.committed(capture, savedRevision)
-                text = draft.text
+                if (fieldValue.text != draft.text) fieldValue = TextFieldValue(draft.text)
                 generation.invalidate()
                 loading = true
                 refreshVersion++
@@ -190,7 +191,10 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
             finally { saving = false }
         }
     }
-    val edit: (String) -> Unit = { clearDuplicateCheck(); draft.edit(it); text = draft.text; saved = false }
+    val edit: (TextFieldValue) -> Unit = { value ->
+        fieldValue = value
+        if (value.text != draft.text) { clearDuplicateCheck(); draft.edit(value.text); saved = false }
+    }
     val search: (String) -> Unit = {
         if (it != query) {
             query = it
@@ -437,7 +441,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                             DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null)
                             CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() })
                             TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }, { pendingTagDeletion = it to Uuid.random().toString(); tagError = null })
-                            CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
+                            CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate)
                         }
                         LazyColumn(Modifier.weight(1.15f).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
                             inboxContent(destination, query, search, visibleEntries, loading, loadFailed, retry, sort, toggleSort, favoriteSaving, favoriteError, toggleFavorite, readLaterSaving, readLaterError, toggleReadLater, archiveSaving, archiveError, toggleArchive, trashSaving, trashError, toggleTrash, collections, collectionTitle, collectionSaving, assignCollection, tags, itemTags, tagSaving, toggleTag, openLink, selectedId) { selectedId = it }
@@ -460,7 +464,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize().padding(ContentPadding), verticalArrangement = Arrangement.spacedBy(ElementSpacing)) {
-                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(text, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
+                        item { Column(verticalArrangement = Arrangement.spacedBy(ElementSpacing)) { CaptureEditor(fieldValue, edit, saving, saved, error, save, duplicateChecking, duplicateStatus, checkDuplicate) } }
                         item { DestinationNavigation(destination, navigate, selectedCollection == null && selectedTag == null) }
                         item { CollectionNavigation(collections, selectedCollection, { selectedCollection = it; selectedTag = null; selectedId = null }, collectionName, { collectionName = it; pendingCollectionId = null }, collectionSaving, collectionError, createCollection, { pendingRename = it; renameName = it.name; renameMutationId = null; collectionError = null }, pendingRename, renameName, { renameName = it; renameMutationId = null }, renameCollection, { pendingRename = null; collectionError = null }, { pendingDeletion = it to Uuid.random().toString() }) }
                         item { TagNavigation(tags, selectedTag, { selectedTag = it; selectedCollection = null; selectedId = null }, tagName, { tagName = it; pendingTagId = null }, tagSaving, tagError, createTag, { pendingTagRename = it; tagRenameName = it.name; tagRenameMutationId = null; tagError = null }, pendingTagRename, tagRenameName, { tagRenameName = it; tagRenameMutationId = null }, renameTag, { pendingTagRename = null; tagError = null }, { pendingTagDeletion = it to Uuid.random().toString(); tagError = null }) }
@@ -546,21 +550,15 @@ private fun CollectionNavigation(collections: List<StashCollection>, selected: S
 
 @Composable
 private fun CaptureEditor(
-    text: String, onTextChange: (String) -> Unit, saving: Boolean, saved: Boolean,
+    fieldValue: TextFieldValue, onTextChange: (TextFieldValue) -> Unit, saving: Boolean, saved: Boolean,
     error: String?, onSave: () -> Unit, duplicateChecking: Boolean, duplicateStatus: String?, onCheckDuplicate: () -> Unit,
 ) {
-    var fieldValue by remember { mutableStateOf(TextFieldValue(text)) }
+    val text = fieldValue.text
     var shortcutArmed by remember { mutableStateOf(false) }
-    LaunchedEffect(text) {
-        if (fieldValue.text != text) fieldValue = TextFieldValue(text)
-    }
     Text("Quick capture", style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
         value = fieldValue,
-        onValueChange = { value ->
-            fieldValue = value
-            if (value.text != text) onTextChange(value.text)
-        },
+        onValueChange = onTextChange,
         label = { Text("Link or text") },
         maxLines = 5,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Link or text" }.onPreviewKeyEvent {

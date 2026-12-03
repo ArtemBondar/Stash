@@ -54,3 +54,15 @@ After building, `node webApp/test/browser.mjs` runs a headless Chrome integratio
 GitHub Actions runs the JVM tests, Android build, iOS simulator tests, and iOS simulator build when a pull request opens, reopens, or receives new commits.
 
 Once the release workflow reaches `main`, use **Actions → Release → Run workflow**, select `main`, and enter a new version such as `v0.1.0`. The workflow reruns the checks and creates a draft GitHub release for that commit with the Android debug APK and the iOS simulator app archive. Release maintainers can review the draft and publish it manually. Signed device builds, desktop installers, web deployment, and app store uploads require future packaging work.
+
+The headless iPhone export and keyboard smoke test uses an already booted simulator. It installs the debug app without erasing existing simulator data, opens and dismisses the system share sheet, and enters an unsaved draft (it does not save or export test data to a destination):
+
+```sh
+./kotlin build -m iosApp -p iosSimulatorArm64
+xcrun simctl install booted build/tasks/_iosApp_buildIosAppIosSimulatorArm64Debug/bin/Debug-iphonesimulator/Stash.app
+xcodebuild test -project iosApp/UITests/ExportUITests.xcodeproj -scheme ExportUITests \
+  -destination 'platform=iOS Simulator,id=SIMULATOR_UDID' \
+  -derivedDataPath /tmp/stash-export-ui-derived CODE_SIGN_IDENTITY=-
+```
+
+Replace `SIMULATOR_UDID` with the booted iPhone's identifier from `xcrun simctl list devices booted`. The test checks the system sharing service's accessibility hierarchy and may need updating for a future iOS release. It does not verify the destination or exported file contents; recovery serialization and storage snapshots have separate automated tests.
