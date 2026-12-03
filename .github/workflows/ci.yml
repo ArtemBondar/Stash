@@ -20,8 +20,6 @@ jobs:
     name: JVM tests and Android build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      XDG_CACHE_HOME: ${{ runner.temp }}/stash-kotlin-cache
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -37,7 +35,11 @@ jobs:
       - name: Test Markdown export
         run: node webApp/test/markdown-export.mjs
       - run: ./kotlin test -p jvm
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/stash-kotlin-cache
       - run: ./kotlin build -p android
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/stash-kotlin-cache
       - name: Upload Android debug APK
         if: inputs.upload_release_artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
