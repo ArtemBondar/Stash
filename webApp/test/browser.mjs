@@ -69,7 +69,18 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (process.argv.includes('--sort-only')) {
+  if (process.argv.includes('--unfiled-only')) {
+    await evaluate(`(async () => { await stashCreateCollection('reading', 'Reading'); await stashSetCollection('legacy', 'reading', 'filed'); })()`);
+    await send('Network.enable');
+    await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
+    await send('Page.navigate', {url});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Collection: Reading'), 'offline filed item');
+    await clickControl(n => n.name?.value === 'Unfiled' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'No items in Unfiled.'), 'filed item excluded');
+    await clickControl(n => n.name?.value === 'Inbox' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'legacy item'), 'filed item remains in inbox');
+    console.log('PASS: unfiled excludes filed items offline');
+  } else if (process.argv.includes('--sort-only')) {
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'zulu item'), 'seeded items');
     await clickControl(n => n.name?.value === 'Sort: Newest first');
     await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Sort: Oldest first'), 'oldest sort');

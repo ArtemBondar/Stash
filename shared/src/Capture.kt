@@ -7,11 +7,12 @@ const val LOCAL_PROFILE = "local"
 enum class CaptureKind { LINK, NOTE }
 
 enum class InboxDestination(val label: String, private val kind: CaptureKind?) {
-    INBOX("Inbox", null), LINKS("Links", CaptureKind.LINK), NOTES("Notes", CaptureKind.NOTE), FAVORITES("Favorites", null), READ_LATER("Read Later", null), ARCHIVE("Archive", null), TRASH("Trash", null);
+    INBOX("Inbox", null), LINKS("Links", CaptureKind.LINK), NOTES("Notes", CaptureKind.NOTE), UNFILED("Unfiled", null), FAVORITES("Favorites", null), READ_LATER("Read Later", null), ARCHIVE("Archive", null), TRASH("Trash", null);
 
     fun filter(items: List<Capture>): List<Capture> {
         val visible = items.filter { if (this == TRASH) it.trashed else !it.trashed && it.archived == (this == ARCHIVE) }
         return when (this) {
+            UNFILED -> visible.filter { it.collectionId == null }
             FAVORITES -> visible.filter { it.favorite }
             READ_LATER -> visible.filter { it.readLater }
             else -> if (kind == null) visible else visible.filter { it.kind == kind }
