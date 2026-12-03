@@ -67,6 +67,8 @@ Do not let UI breadth postpone 1D's capture proof. Bring a blocker back to phase
 
 iOS Share Extension failure handling: unsupported or empty content offers Done, which cancels the unsaved request; successful handoffs complete only after publication. Read and storage failures retain Retry.
 
+iOS can offer Stash for shares of up to 10 web URLs. This bounded activation limit keeps extension work manageable; shares above it are not supported. The extension saves the shared text and URLs together as one item, in provider order, and does not publish a partial item if a provider cannot be read. Batch creation of separate items is not implemented. Run `python3 -m unittest discover -s iosApp/Handoff/Tests -p 'test_*.py'` to check the activation configuration; actual share-sheet availability also depends on the source app and iOS.
+
 ## Phase 2 — synchronized accounts
 
 | Slice | Write these failing tests first | Smallest deliverable / acceptance |
