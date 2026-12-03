@@ -405,6 +405,7 @@ abstract class CaptureDao {
 
 class RoomCaptureStore(private val database: StashDatabase) : CaptureStore {
     suspend fun exportJson(): String = withContext(Dispatchers.Default) { database.dao().exportSnapshot().toJson() }
+    suspend fun exportMarkdown(): String = withContext(Dispatchers.Default) { database.dao().exportSnapshot().toMarkdown() }
     override suspend fun items(query: String): List<Capture> = withContext(Dispatchers.Default) {
         val dao = database.dao()
         val favorites = dao.favorites().associate { it.itemId to it.favorite }
