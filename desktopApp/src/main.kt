@@ -1,6 +1,9 @@
 package org.example.stash
 
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowState
@@ -8,6 +11,11 @@ import androidx.compose.ui.window.application
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.File
+import java.awt.FileDialog
+import java.nio.file.FileAlreadyExistsException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.uuid.ExperimentalUuidApi
@@ -31,7 +39,40 @@ fun main(args: Array<String>) {
                     state = WindowState(width = 480.dp, height = 320.dp),
                 ) { QuickCapture(session, ::exitApplication) }
             } else {
-                Window(onCloseRequest = ::exitApplication, title = "Stash") { App(store) }
+                Window(onCloseRequest = ::exitApplication, title = "Stash") {
+                    val scope = rememberCoroutineScope()
+                    var exporting by remember { mutableStateOf(false) }
+                    var exportStatus by remember { mutableStateOf<String?>(null) }
+                    Column {
+                        Button(enabled = !exporting, onClick = {
+                            val dialog = FileDialog(window, "Save JSON backup", FileDialog.SAVE).apply {
+                                file = "stash-backup.json"
+                                isVisible = true
+                            }
+                            val name = dialog.file
+                            val directory = dialog.directory
+                            dialog.dispose()
+                            if (name != null && directory != null) {
+                                exporting = true
+                                exportStatus = null
+                                scope.launch {
+                                    try {
+                                        val json = store.exportJson()
+                                        withContext(Dispatchers.IO) { writeExport(File(directory, name).toPath(), json) }
+                                        exportStatus = "JSON backup saved."
+                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                                    } catch (e: FileAlreadyExistsException) {
+                                        exportStatus = "File already exists. Choose a different name."
+                                    } catch (e: Exception) {
+                                        exportStatus = "Could not save backup. Please try again."
+                                    } finally { exporting = false }
+                                }
+                            }
+                        }) { Text(if (exporting) "Exporting…" else "Export JSON") }
+                        exportStatus?.let { Text(it) }
+                        App(store)
+                    }
+                }
             }
         }
     } finally { database.close() }
