@@ -26,6 +26,7 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 
 class MainActivity : ComponentActivity() {
+    private var externalRefresh by mutableIntStateOf(0)
     private val exportJob = SupervisorJob()
     private val exportScope = CoroutineScope(exportJob + Dispatchers.Main)
     private val database by lazy {
@@ -75,10 +76,16 @@ class MainActivity : ComponentActivity() {
                 }) { Text("Export Markdown") }
                 Text("Exports contain your saved content. Choose a destination you trust.")
                 status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-                App(store)
+                App(store, externalRefresh = externalRefresh)
             }
         }
     }
+    override fun onResume() {
+        super.onResume()
+        // Another activity may have committed captures while the library was paused.
+        externalRefresh++
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         exportScope.cancel()
