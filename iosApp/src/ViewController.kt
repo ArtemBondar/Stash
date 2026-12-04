@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -93,10 +94,13 @@ fun ViewController(imports: HandoffImports, snapshotQueue: () -> String?, prepar
                     }
                 }
             }
-            Button(enabled = !exporting, onClick = { export(false) }) {
-                Text(if (exporting) "Preparing export…" else "Export JSON")
+            ClipboardCaptureControls(store) { refresh++ }
+            Row {
+                Button(enabled = !exporting, onClick = { export(false) }) {
+                    Text(if (exporting) "Preparing export…" else "Export JSON")
+                }
+                Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
             }
-            Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
             if (exportError) Text("Could not prepare export. Please try again.")
             if (failed) {
                 Text("Could not import shared captures.")
