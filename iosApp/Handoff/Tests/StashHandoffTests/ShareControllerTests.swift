@@ -7,6 +7,35 @@ import XCTest
 
 final class ShareControllerTests: XCTestCase {
     @MainActor
+    func testMultipleURLsAreSavedTogetherInShareOrder() throws {
+        let controller = ShareController()
+        let first = NSItemProvider(object: URL(string: "https://example.com/first")! as NSURL)
+        let second = NSItemProvider(object: URL(string: "https://example.com/second?q=two")! as NSURL)
+        controller.providers = { [first, second] }
+        var callbacks: [(NSSecureCoding?, Error?) -> Void] = []
+        controller.loadProvider = { _, _, completion in callbacks.append(completion) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        controller.sharedFolder = { root }
+        let published = expectation(description: "batch published")
+        controller.publish = { entry, folder in
+            try HandoffQueue(root: folder).publish(entry)
+            published.fulfill()
+        }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        XCTAssertEqual(callbacks.count, 2)
+        guard callbacks.count == 2 else { return }
+        callbacks[1](URL(string: "https://example.com/second?q=two")! as NSURL, nil)
+        callbacks[0](URL(string: "https://example.com/first")! as NSURL, nil)
+        wait(for: [published], timeout: 5)
+        let entries = try HandoffQueue(root: root).pending()
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries.first?.text, "https://example.com/first\nhttps://example.com/second?q=two")
+    }
+
+    @MainActor
     func testTextOnlyExtensionItemIsCaptured() {
         let controller = ShareController()
         let item = NSExtensionItem()
