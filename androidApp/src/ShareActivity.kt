@@ -65,6 +65,13 @@ class ShareActivity : ComponentActivity() {
         if (state == ShareState.SAVING) save()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // A share can arrive while this activity is saving or showing its result.
+        // Give it a separate activity and capture identity without cancelling the first save.
+        startActivity(Intent(intent).setClass(this, ShareActivity::class.java).setFlags(0))
+    }
+
     private fun save() {
         val item = capture ?: return
         state = ShareState.SAVING
