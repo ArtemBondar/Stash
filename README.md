@@ -80,3 +80,5 @@ xcodebuild test -project iosApp/UITests/ExportUITests.xcodeproj -scheme ExportUI
 ```
 
 Replace `SIMULATOR_UDID` with the booted iPhone's identifier from `xcrun simctl list devices booted`. The test checks the system sharing service's accessibility hierarchy and may need updating for a future iOS release. It does not verify the destination or exported file contents; recovery serialization and storage snapshots have separate automated tests.
+
+On desktop, **Save clipboard text** reads the clipboard only when selected and saves supported text to the local Inbox. After saving, **Undo clipboard capture** moves it to Trash. If saving fails, retry uses the original text even if the clipboard changes. This action requires the app window; tray and global shortcuts are not implemented yet.

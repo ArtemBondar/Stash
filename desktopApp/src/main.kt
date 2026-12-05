@@ -1,6 +1,11 @@
 package org.example.stash
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -12,6 +17,8 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.File
 import java.awt.FileDialog
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.nio.file.FileAlreadyExistsException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,7 +46,16 @@ fun main(args: Array<String>) {
                     state = WindowState(width = 480.dp, height = 320.dp),
                 ) { QuickCapture(session, ::exitApplication) }
             } else {
-                Window(onCloseRequest = ::exitApplication, title = "Stash") {
+                var clipboardRefresh by remember { mutableIntStateOf(0) }
+                val clipboard = remember { ClipboardCaptureSession(
+                        readClipboard = { Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String },
+                        newCapture = { text, kind -> Capture(Uuid.random().toString(), text, kind, Clock.System.now().toEpochMilliseconds()) },
+                        newMutationId = { Uuid.random().toString() },
+                        saveCapture = { store.capture(it) },
+                        moveToTrash = { id, mutation -> store.setTrashed(id, true, mutation) },
+                        onChanged = { clipboardRefresh++ },
+                    ) }
+                Window(onCloseRequest = { if (!clipboard.busy) exitApplication() }, title = "Stash") {
                     val scope = rememberCoroutineScope()
                     var exporting by remember { mutableStateOf(false) }
                     var exportStatus by remember { mutableStateOf<String?>(null) }
@@ -69,10 +85,17 @@ fun main(args: Array<String>) {
                                 }
                             }
                         }
+                        Button(enabled = !clipboard.busy && !clipboard.canRetry, onClick = { scope.launch { clipboard.saveClipboard() } }) { Text("Save clipboard text") }
+                        if (clipboard.canRetry) {
+                            Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.retry() } }) { Text("Retry save") }
+                            SelectionContainer { Text(clipboard.failedText.orEmpty()) }
+                        }
+                        if (clipboard.canUndo) Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.undo() } }) { Text("Undo clipboard capture") }
+                        clipboard.status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                         Button(enabled = !exporting, onClick = { export(false) }) { Text("Export JSON") }
                         Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
                         exportStatus?.let { Text(it) }
-                        App(store)
+                        App(store, externalRefresh = clipboardRefresh)
                     }
                 }
             }
