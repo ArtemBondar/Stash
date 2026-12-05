@@ -71,6 +71,25 @@ fun main(args: Array<String>) {
                 val mainCapture = remember { CaptureEditorState() }
                 val tray = remember { DesktopTrayState() }
                 var quickSession by remember { mutableStateOf<QuickCaptureSession?>(null) }
+                fun openQuickCapture() {
+                    if (quickSession == null) quickSession = QuickCaptureSession(store) { text, kind ->
+                        Capture(Uuid.random().toString(), text, kind, Clock.System.now().toEpochMilliseconds())
+                    }
+                    tray.showQuickCapture()
+                }
+                val isMac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
+                val hotkeyFile = remember { HotkeyFile(File(directory, "quick-capture-hotkey")) }
+                val hotkeyManager = remember {
+                    DesktopHotkeyManager(register = { registerMacHotkey(it, ::openQuickCapture) }, save = hotkeyFile::write)
+                }
+                DisposableEffect(hotkeyManager) {
+                    if (isMac) {
+                        runCatching { hotkeyFile.read()?.let(hotkeyManager::restore) }.exceptionOrNull()?.let {
+                            JOptionPane.showMessageDialog(null, it.message ?: "Could not restore shortcut.", "Quick capture shortcut unavailable", JOptionPane.ERROR_MESSAGE)
+                        }
+                    }
+                    onDispose { hotkeyManager.close() }
+                }
                 fun exitIfSafe() {
                     if (canExitDesktop(
                         busy = clipboard.busy || exporting || mainCapture.saving || quickSession?.canClose == false,
@@ -86,12 +105,7 @@ fun main(args: Array<String>) {
                     tray.install {
                         registerDesktopTray(
                             showMain = { tray.showMain() },
-                            quickCapture = {
-                                if (quickSession == null) quickSession = QuickCaptureSession(store) { text, kind ->
-                                    Capture(Uuid.random().toString(), text, kind, Clock.System.now().toEpochMilliseconds())
-                                }
-                                tray.showQuickCapture()
-                            },
+                            quickCapture = ::openQuickCapture,
                             saveClipboard = { applicationScope.launch(start = CoroutineStart.UNDISPATCHED) { trayClipboard.capture() } },
                             quit = { exitIfSafe() },
                         )
@@ -162,6 +176,7 @@ fun main(args: Array<String>) {
                         }
                         if (clipboard.canUndo) Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.undo() } }) { Text("Undo clipboard capture") }
                         clipboard.status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                        if (isMac) Button(onClick = { configureDesktopHotkey(hotkeyManager) }) { Text("Configure quick capture shortcut") }
                         Button(enabled = !exporting, onClick = { export(false) }) { Text("Export JSON") }
                         Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
                         exportStatus?.let { Text(it) }
