@@ -1,5 +1,8 @@
 package org.example.stash
 
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,6 +67,26 @@ class MainActivity : ComponentActivity() {
                 saveExport(it, ExportFormat.MARKDOWN)
             }
             Column(Modifier.safeDrawingPadding()) {
+                Button(onClick = {
+                    status = null
+                    try {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = clipboard.primaryClip
+                        val item = if (clip?.itemCount == 1) clip.getItemAt(0) else null
+                        val text = if (item?.uri == null && item?.intent == null) item?.text?.toString() else null
+                        if (text.isNullOrBlank()) {
+                            status = "Clipboard text is empty or unavailable."
+                        } else {
+                            startActivity(Intent(this@MainActivity, ShareActivity::class.java).apply {
+                                action = Intent.ACTION_SEND
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                            })
+                        }
+                    } catch (_: Exception) {
+                        status = "Could not read or save clipboard text. Please try again."
+                    }
+                }) { Text("Save clipboard text") }
                 Button(enabled = !exporting, onClick = {
                     status = null
                     try { jsonPicker.launch(ExportFormat.JSON.fileName) }
