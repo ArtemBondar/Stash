@@ -16,6 +16,10 @@ internal class DesktopTrayState {
         private set
     var mainVisible by mutableStateOf(true)
         private set
+    var mainActivation by mutableStateOf(0)
+        private set
+    var quickActivation by mutableStateOf(0)
+        private set
     private var registration: AutoCloseable? = null
 
     fun install(register: () -> AutoCloseable) {
@@ -29,7 +33,9 @@ internal class DesktopTrayState {
         return true
     }
 
-    fun showMain() { mainVisible = true }
+    fun showMain() { mainVisible = true; mainActivation++ }
+
+    fun showQuickCapture() { quickActivation++ }
 
     fun close() {
         registration?.close()
@@ -67,3 +73,11 @@ internal fun registerDesktopTray(showMain: () -> Unit, quickCapture: () -> Unit,
 
 internal fun canExitDesktop(busy: Boolean, hasUnsavedInput: Boolean, confirmQuit: () -> Boolean): Boolean =
     !busy && (!hasUnsavedInput || confirmQuit())
+
+/** Called after Compose has made the window visible. */
+internal fun activateDesktopWindow(window: java.awt.Frame, state: androidx.compose.ui.window.WindowState) {
+    state.isMinimized = false
+    window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
+    window.toFront()
+    window.requestFocus()
+}

@@ -1,6 +1,7 @@
 package org.example.stash
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -11,6 +12,16 @@ class DesktopTrayTest {
         assertFalse(state.installed)
         assertTrue(state.mainVisible)
         assertFalse(state.closeMain())
+    }
+
+    @Test fun repeatedTrayRequestsTriggerWindowActivation() {
+        val state = DesktopTrayState()
+        state.showMain()
+        state.showMain()
+        state.showQuickCapture()
+        state.showQuickCapture()
+        assertEquals(2, state.mainActivation)
+        assertEquals(2, state.quickActivation)
     }
 
     @Test fun installedTrayCanHideAndRestoreMainWindow() {

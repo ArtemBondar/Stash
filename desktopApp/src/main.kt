@@ -82,6 +82,7 @@ fun main(args: Array<String>) {
                                 if (quickSession == null) quickSession = QuickCaptureSession(store) { text, kind ->
                                     Capture(Uuid.random().toString(), text, kind, Clock.System.now().toEpochMilliseconds())
                                 }
+                                tray.showQuickCapture()
                             },
                             quit = { exitIfSafe() },
                         )
@@ -89,15 +90,23 @@ fun main(args: Array<String>) {
                     onDispose { tray.close() }
                 }
                 quickSession?.let { session ->
+                    val quickState = remember { WindowState(width = 480.dp, height = 320.dp) }
                     Window(
                         onCloseRequest = { if (session.canClose) quickSession = null },
                         title = "Quick capture",
-                        state = WindowState(width = 480.dp, height = 320.dp),
-                    ) { QuickCapture(session) { quickSession = null; clipboardRefresh++ } }
+                        state = quickState,
+                    ) {
+                        LaunchedEffect(tray.quickActivation) { activateDesktopWindow(window, quickState) }
+                        QuickCapture(session) { quickSession = null; clipboardRefresh++ }
+                    }
                 }
-                Window(visible = tray.mainVisible, onCloseRequest = {
+                val mainState = remember { WindowState() }
+                Window(visible = tray.mainVisible, state = mainState, onCloseRequest = {
                     if (!clipboard.busy && !exporting && !tray.closeMain()) exitIfSafe()
                 }, title = "Stash") {
+                    LaunchedEffect(tray.mainActivation) {
+                        if (tray.mainActivation > 0) activateDesktopWindow(window, mainState)
+                    }
                     val scope = rememberCoroutineScope()
                     var exportStatus by remember { mutableStateOf<String?>(null) }
                     Column {
