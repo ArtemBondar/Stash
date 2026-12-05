@@ -44,7 +44,7 @@ internal class DesktopTrayState {
     }
 }
 
-internal fun registerDesktopTray(showMain: () -> Unit, quickCapture: () -> Unit, quit: () -> Unit): AutoCloseable {
+internal fun registerDesktopTray(showMain: () -> Unit, quickCapture: () -> Unit, saveClipboard: () -> Unit, quit: () -> Unit): AutoCloseable {
     check(SystemTray.isSupported())
     val image = BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB)
     val graphics = image.createGraphics()
@@ -58,6 +58,7 @@ internal fun registerDesktopTray(showMain: () -> Unit, quickCapture: () -> Unit,
     } finally { graphics.dispose() }
     val menu = PopupMenu().apply {
         add(MenuItem("Quick capture").apply { addActionListener { quickCapture() } })
+        add(MenuItem("Save clipboard text").apply { addActionListener { saveClipboard() } })
         add(MenuItem("Open Stash").apply { addActionListener { showMain() } })
         addSeparator()
         add(MenuItem("Quit").apply { addActionListener { quit() } })

@@ -24,6 +24,7 @@ import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.nio.file.FileAlreadyExistsException
 import javax.swing.JOptionPane
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +61,13 @@ fun main(args: Array<String>) {
                         onChanged = { clipboardRefresh++ },
                     ) }
                 var exporting by remember { mutableStateOf(false) }
+                val applicationScope = rememberCoroutineScope()
+                var clipboardFeedbackVisible by remember { mutableStateOf(false) }
+                var clipboardFeedbackActivation by remember { mutableIntStateOf(0) }
+                val trayClipboard = remember { TrayClipboardCapture(clipboard) {
+                    clipboardFeedbackVisible = true
+                    clipboardFeedbackActivation++
+                } }
                 val mainCapture = remember { CaptureEditorState() }
                 val tray = remember { DesktopTrayState() }
                 var quickSession by remember { mutableStateOf<QuickCaptureSession?>(null) }
@@ -84,6 +92,7 @@ fun main(args: Array<String>) {
                                 }
                                 tray.showQuickCapture()
                             },
+                            saveClipboard = { applicationScope.launch(start = CoroutineStart.UNDISPATCHED) { trayClipboard.capture() } },
                             quit = { exitIfSafe() },
                         )
                     }
@@ -98,6 +107,17 @@ fun main(args: Array<String>) {
                     ) {
                         LaunchedEffect(tray.quickActivation) { activateDesktopWindow(window, quickState) }
                         QuickCapture(session) { quickSession = null; clipboardRefresh++ }
+                    }
+                }
+                if (clipboardFeedbackVisible) {
+                    val feedbackState = remember { WindowState(width = 420.dp, height = 260.dp) }
+                    Window(
+                        onCloseRequest = { if (!clipboard.busy) clipboardFeedbackVisible = false },
+                        title = "Clipboard capture",
+                        state = feedbackState,
+                    ) {
+                        LaunchedEffect(clipboardFeedbackActivation) { activateDesktopWindow(window, feedbackState) }
+                        ClipboardCaptureFeedback(clipboard)
                     }
                 }
                 val mainState = remember { WindowState() }
