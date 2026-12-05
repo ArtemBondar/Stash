@@ -7,6 +7,39 @@ import XCTest
 
 final class ShareControllerTests: XCTestCase {
     @MainActor
+    func testUndoReportsRequestAndRetriesSameCommand() throws {
+        let controller = ShareController()
+        let item = NSExtensionItem()
+        item.attributedContentText = NSAttributedString(string: "Shared note")
+        controller.inputItems = { [item] }
+        controller.sharedFolder = { FileManager.default.temporaryDirectory }
+        controller.publish = { _, _ in }
+        var commands: [HandoffUndo] = []
+        controller.publishUndo = { command, _ in
+            commands.append(command)
+            if commands.count == 1 { throw HandoffError.conflict }
+        }
+        controller.loadViewIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
+        let retry = try XCTUnwrap(stack.arrangedSubviews[1] as? UIButton)
+        let undo = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        expectation(for: NSPredicate { _, _ in status.text == "Saved to Stash" }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        XCTAssertFalse(undo.isHidden)
+        controller.requestUndo()
+        expectation(for: NSPredicate { _, _ in !retry.isHidden }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        controller.retryFailedOperation()
+        expectation(for: NSPredicate { _, _ in status.text == "Undo requested. Open Stash to move this item to Trash." }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        XCTAssertEqual(commands.count, 2)
+        if commands.count == 2 { XCTAssertEqual(commands[0], commands[1]) }
+    }
+
+    @MainActor
     func testMultipleURLsAreSavedTogetherInShareOrder() throws {
         let controller = ShareController()
         let first = NSItemProvider(object: URL(string: "https://example.com/first")! as NSURL)
@@ -108,7 +141,7 @@ final class ShareControllerTests: XCTestCase {
         let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
         let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
         let retry = try XCTUnwrap(stack.arrangedSubviews[1] as? UIButton)
-        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        let done = try XCTUnwrap(stack.arrangedSubviews[3] as? UIButton)
         let failure = expectation(for: NSPredicate { _, _ in status.text == "Files cannot be saved to Stash yet." }, evaluatedWith: nil)
         wait(for: [failure], timeout: 5)
         XCTAssertTrue(retry.isHidden)
@@ -161,7 +194,7 @@ final class ShareControllerTests: XCTestCase {
         controller.beginAppearanceTransition(true, animated: false)
         controller.endAppearanceTransition()
         let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
-        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        let done = try XCTUnwrap(stack.arrangedSubviews[3] as? UIButton)
         XCTAssertFalse(done.isHidden)
     }
 
@@ -173,7 +206,7 @@ final class ShareControllerTests: XCTestCase {
         controller.beginAppearanceTransition(true, animated: false)
         controller.endAppearanceTransition()
         let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
-        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        let done = try XCTUnwrap(stack.arrangedSubviews[3] as? UIButton)
         let shown = expectation(for: NSPredicate { _, _ in !done.isHidden }, evaluatedWith: nil)
         wait(for: [shown], timeout: 5)
     }
@@ -208,7 +241,7 @@ final class ShareControllerTests: XCTestCase {
         let failure = expectation(for: NSPredicate { _, _ in !retry.isHidden }, evaluatedWith: nil)
         wait(for: [failure], timeout: 5)
         XCTAssertEqual(status.text, "Could not read shared content. Please retry.")
-        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        let done = try XCTUnwrap(stack.arrangedSubviews[3] as? UIButton)
         XCTAssertFalse(done.isHidden)
         XCTAssertEqual(done.title(for: .normal), "Cancel")
         XCTAssertTrue(retry.actions(forTarget: controller, forControlEvent: .touchUpInside)?.contains("retryFailedOperation") == true)
@@ -241,7 +274,7 @@ final class ShareControllerTests: XCTestCase {
         let retry = try XCTUnwrap(stack.arrangedSubviews[1] as? UIButton)
         let failure = expectation(for: NSPredicate { _, _ in !retry.isHidden }, evaluatedWith: nil)
         wait(for: [failure], timeout: 5)
-        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        let done = try XCTUnwrap(stack.arrangedSubviews[3] as? UIButton)
         XCTAssertFalse(done.isHidden)
         XCTAssertEqual(done.title(for: .normal), "Close")
         let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
@@ -274,7 +307,7 @@ final class ShareControllerTests: XCTestCase {
         controller.endAppearanceTransition()
         let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
         let status = try XCTUnwrap(stack.arrangedSubviews[0] as? UILabel)
-        let done = try XCTUnwrap(stack.arrangedSubviews[2] as? UIButton)
+        let done = try XCTUnwrap(stack.arrangedSubviews[3] as? UIButton)
         XCTAssertFalse(done.isHidden)
         XCTAssertEqual(done.title(for: .normal), "Cancel")
         let callback = try XCTUnwrap(completion)

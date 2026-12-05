@@ -18,19 +18,17 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSUserDomainMask
 
 class SharedCapture(val id: String, val text: String, val createdAt: Long)
+class SharedUndo(val id: String, val capture: SharedCapture)
 
-private class HandoffBatch(val entries: List<SharedCapture>, val acknowledge: (String) -> Unit)
+internal class HandoffBatch(val entries: List<SharedCapture>, val undos: List<SharedUndo>, val acknowledge: (String) -> Unit, val acknowledgeUndo: (String) -> Unit)
 
 // Swift submits snapshots on the main thread. The controller consumes them in order.
 class HandoffImports {
     private val batches = Channel<HandoffBatch>(Channel.UNLIMITED)
-    fun submit(entries: List<SharedCapture>, acknowledge: (String) -> Unit) {
-        batches.trySend(HandoffBatch(entries, acknowledge))
+    fun submit(entries: List<SharedCapture>, undos: List<SharedUndo>, acknowledge: (String) -> Unit, acknowledgeUndo: (String) -> Unit) {
+        batches.trySend(HandoffBatch(entries, undos, acknowledge, acknowledgeUndo))
     }
-    internal suspend fun next(): Pair<List<SharedCapture>, (String) -> Unit> {
-        val batch = batches.receive()
-        return batch.entries to batch.acknowledge
-    }
+    internal suspend fun next(): HandoffBatch = batches.receive()
 }
 
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
@@ -49,19 +47,38 @@ fun ViewController(imports: HandoffImports, snapshotQueue: () -> String?, prepar
     LaunchedEffect(store, imports) {
         val retryRequests = Channel<Unit>()
         while (true) {
-            val (entries, acknowledge) = imports.next()
-            val captures = entries.map { Capture(it.id, it.text, classifyCapture(it.text), it.createdAt) }
+            val batch = imports.next()
+            val captures = batch.entries.map { Capture(it.id, it.text, classifyCapture(it.text), it.createdAt) }
             importHandoffCapturesWithRetry(
                 captures, store,
                 acknowledge = { id ->
                     refresh++
-                    acknowledge(id)
+                    batch.acknowledge(id)
                 },
             ) {
                 failed = true
                 retry = { retryRequests.trySend(Unit) }
                 retryRequests.receive()
                 retry = null
+            }
+            while (true) {
+                try {
+                    for (undo in batch.undos) {
+                        val item = undo.capture
+                        importHandoffUndo(Capture(item.id, item.text, classifyCapture(item.text), item.createdAt), undo.id, store) {
+                            refresh++
+                            batch.acknowledgeUndo(it)
+                        }
+                    }
+                    break
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed = true
+                    retry = { retryRequests.trySend(Unit) }
+                    retryRequests.receive()
+                    retry = null
+                }
             }
             failed = false
             ready = true

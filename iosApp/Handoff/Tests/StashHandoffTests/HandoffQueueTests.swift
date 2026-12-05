@@ -3,6 +3,49 @@ import XCTest
 @testable import StashHandoff
 
 final class HandoffQueueTests: XCTestCase {
+    func testUndoSurvivesCaptureAcknowledgementAndInterruptedPublication() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = HandoffQueue(root: root)
+        let capture = HandoffEnvelope(id: UUID(), text: "offline", createdAt: 1)
+        let command = HandoffUndo(id: UUID(), capture: capture)
+        try queue.publish(capture)
+        let stale = try queue.pending()
+        try queue.publishUndo(command)
+        try queue.acknowledge(try XCTUnwrap(stale.first))
+        XCTAssertEqual(try queue.pendingUndo(), [command])
+        XCTAssertEqual(try queue.recoverySnapshot().count, 1)
+        try queue.acknowledgeUndo(command)
+        try JSONEncoder().encode(command).write(to: root.appendingPathComponent(".undo-stage-" + command.id.uuidString.lowercased()))
+        XCTAssertEqual(try queue.pendingUndo(), [command])
+        try queue.publishUndo(command)
+        try queue.acknowledgeUndo(command)
+        try queue.acknowledgeUndo(command)
+        XCTAssertTrue(try queue.pendingUndo().isEmpty)
+    }
+
+    func testConcurrentCaptureAcknowledgementCannotRemoveUndo() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = HandoffQueue(root: root)
+        let capture = HandoffEnvelope(id: UUID(), text: "offline", createdAt: 1)
+        let command = HandoffUndo(id: UUID(), capture: capture)
+        try queue.publish(capture)
+        let lock = NSLock()
+        var failures: [Error] = []
+        DispatchQueue.concurrentPerform(iterations: 2) { index in
+            do {
+                if index == 0 { try queue.acknowledge(capture) }
+                else { try queue.publishUndo(command) }
+            } catch {
+                lock.lock(); failures.append(error); lock.unlock()
+            }
+        }
+        XCTAssertTrue(failures.isEmpty)
+        XCTAssertEqual(try queue.pendingUndo(), [command])
+        XCTAssertTrue(try queue.pending().isEmpty)
+    }
+
     func testRecoverySnapshotPreservesRawPendingAndQuarantinedBytes() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -6,6 +6,8 @@ final class ShareController: UIViewController {
     private let status = UILabel()
     private let retry = UIButton(type: .system)
     private let done = UIButton(type: .system)
+    private let undo = UIButton(type: .system)
+    private var undoCommand: HandoffUndo?
     private var entry: HandoffEnvelope?
     private var started = false
     private var saved = false
@@ -27,6 +29,10 @@ final class ShareController: UIViewController {
         try HandoffQueue(root: folder.appendingPathComponent("captures", isDirectory: true)).publish(entry)
     }
 
+    var publishUndo: (HandoffUndo, URL) throws -> Void = { command, folder in
+        try HandoffQueue(root: folder.appendingPathComponent("captures", isDirectory: true)).publishUndo(command)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
@@ -38,7 +44,10 @@ final class ShareController: UIViewController {
         done.setTitle("Done", for: .normal)
         done.addTarget(self, action: #selector(finish), for: .touchUpInside)
         done.isHidden = true
-        let stack = UIStackView(arrangedSubviews: [status, retry, done])
+        undo.setTitle("Undo", for: .normal)
+        undo.addTarget(self, action: #selector(requestUndo), for: .touchUpInside)
+        undo.isHidden = true
+        let stack = UIStackView(arrangedSubviews: [status, retry, undo, done])
         stack.axis = .vertical; stack.spacing = 16; stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([stack.centerYAnchor.constraint(equalTo: view.centerYAnchor), stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor), stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor)])
@@ -135,7 +144,7 @@ final class ShareController: UIViewController {
     }
 
     @objc func retryFailedOperation() {
-        if entry == nil { readSharedContent() } else { save() }
+        if undoCommand != nil { requestUndo() } else if entry == nil { readSharedContent() } else { save() }
     }
 
     private func save() {
@@ -160,6 +169,7 @@ final class ShareController: UIViewController {
                     self.done.setTitle("Done", for: .normal)
                     self.status.text = "Saved to Stash"
                     self.done.isHidden = false
+                    self.undo.isHidden = false
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -169,6 +179,33 @@ final class ShareController: UIViewController {
             }
         }
     }
+    @objc func requestUndo() {
+        guard let entry else { return }
+        let command = undoCommand ?? HandoffUndo(id: UUID(), capture: entry)
+        undoCommand = command
+        guard let folder = sharedFolder() else {
+            status.text = "Could not request undo. Please retry."
+            retry.isHidden = false; undo.isHidden = true
+            return
+        }
+        retry.isHidden = true; undo.isHidden = true; done.isHidden = true
+        status.text = "Requesting undo…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try self.publishUndo(command, folder)
+                DispatchQueue.main.async {
+                    self.status.text = "Undo requested. Open Stash to move this item to Trash."
+                    self.done.isHidden = false
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.status.text = "Undo may have been requested. Retry to confirm."
+                    self.retry.isHidden = false; self.done.isHidden = false
+                }
+            }
+        }
+    }
+
     private func showUncertainPublication() {
         status.text = "This may have been saved. Retry to confirm, or close."
         retry.isHidden = false

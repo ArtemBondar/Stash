@@ -163,6 +163,13 @@ suspend fun importHandoffCaptures(
     }
 }
 
+// An undo carries the original capture: stale snapshots and interrupted imports can replay safely.
+suspend fun importHandoffUndo(capture: Capture, mutationId: String, store: CaptureStore, acknowledge: (String) -> Unit) {
+    store.capture(capture)
+    store.setTrashed(capture.id, true, mutationId)
+    acknowledge(mutationId)
+}
+
 // Keep a failed snapshot ahead of later snapshots until the user requests a retry.
 suspend fun importHandoffCapturesWithRetry(
     captures: List<Capture>,
