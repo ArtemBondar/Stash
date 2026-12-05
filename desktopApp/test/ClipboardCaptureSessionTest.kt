@@ -1,5 +1,8 @@
 package org.example.stash
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +25,23 @@ class ClipboardCaptureSessionTest {
         session.undo()
         assertEquals(listOf("item" to "mutation"), trashed)
         assertFalse(session.canUndo)
+    }
+
+    @Test fun pendingWriteDoesNotReportSuccessOrAllowAnotherCapture() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        var reads = 0
+        val session = ClipboardCaptureSession({ reads++; "hello" },
+            { text, kind -> Capture("item", text, kind, 42) }, { "mutation" },
+            { release.await() }, { _, _ -> })
+        val save = launch(start = CoroutineStart.UNDISPATCHED) { session.saveClipboard() }
+        assertTrue(session.busy)
+        assertFalse(session.canUndo)
+        session.saveClipboard()
+        assertEquals(1, reads)
+        release.complete(Unit)
+        save.join()
+        assertFalse(session.busy)
+        assertTrue(session.canUndo)
     }
 
     @Test fun failedWriteRetainsCaptureForRetryWithoutRereadingClipboard() = runBlocking {
