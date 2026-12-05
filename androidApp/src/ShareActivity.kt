@@ -3,6 +3,7 @@ package org.example.stash
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -35,6 +36,7 @@ class ShareActivity : ComponentActivity() {
     private val database by databaseDelegate
     private var capture: Capture? = null
     private var state by mutableStateOf(ShareState.SAVING)
+    private var undoMutationId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,27 +44,36 @@ class ShareActivity : ComponentActivity() {
         val id = savedInstanceState?.getString("id") ?: UUID.randomUUID().toString()
         val createdAt = savedInstanceState?.getLong("createdAt") ?: System.currentTimeMillis()
         capture = try { text?.let { shareCapture(it, id, createdAt) } } catch (_: IllegalArgumentException) { null }
+        undoMutationId = savedInstanceState?.getString("undoMutationId")
         state = when {
             capture == null -> ShareState.UNSUPPORTED
-            savedInstanceState?.getBoolean("saved") == true -> ShareState.SAVED
-            else -> ShareState.SAVING
+            else -> ShareState.entries.firstOrNull { it.name == savedInstanceState?.getString("state") }
+                ?: ShareState.SAVING
         }
         setContent {
+            BackHandler(enabled = state == ShareState.SAVING || state == ShareState.UNDOING) {}
             Column(Modifier.safeDrawingPadding()) {
                 Text(when (state) {
                     ShareState.SAVING -> "Saving to Inbox…"
                     ShareState.SAVED -> "Saved to Inbox."
                     ShareState.FAILED -> "Could not save. Retry or copy the text below."
                     ShareState.UNSUPPORTED -> "This share does not contain supported plain text."
+                    ShareState.UNDOING -> "Moving to Trash…"
+                    ShareState.UNDO_FAILED -> "Could not move to Trash. Retry undo."
+                    ShareState.UNDONE -> "Moved to Trash. You can restore it there."
                 }, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 if (state == ShareState.FAILED) {
                     SelectionContainer { Text(capture?.text.orEmpty()) }
                     Button(onClick = { save() }) { Text("Retry") }
                 }
-                if (state != ShareState.SAVING) Button(onClick = { finish() }) { Text("Done") }
+                if (state == ShareState.SAVED || state == ShareState.UNDO_FAILED) {
+                    Button(onClick = { undo() }) { Text(if (state == ShareState.UNDO_FAILED) "Retry undo" else "Undo") }
+                }
+                if (state != ShareState.SAVING && state != ShareState.UNDOING) Button(onClick = { finish() }) { Text("Done") }
             }
         }
         if (state == ShareState.SAVING) save()
+        if (state == ShareState.UNDOING) undo()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -84,13 +95,27 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
+    private fun undo() {
+        val item = capture ?: return
+        val mutationId = undoMutationId ?: UUID.randomUUID().toString().also { undoMutationId = it }
+        state = ShareState.UNDOING
+        scope.launch {
+            try {
+                RoomCaptureStore(database).setTrashed(item.id, true, mutationId)
+                state = ShareState.UNDONE
+            } catch (e: CancellationException) { throw e
+            } catch (_: Exception) { state = ShareState.UNDO_FAILED }
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         capture?.let {
             outState.putString("text", it.text)
             outState.putString("id", it.id)
             outState.putLong("createdAt", it.createdAt)
         }
-        outState.putBoolean("saved", state == ShareState.SAVED)
+        outState.putString("state", state.name)
+        outState.putString("undoMutationId", undoMutationId)
         super.onSaveInstanceState(outState)
     }
 
@@ -108,4 +133,4 @@ class ShareActivity : ComponentActivity() {
     }
 }
 
-private enum class ShareState { SAVING, SAVED, FAILED, UNSUPPORTED }
+private enum class ShareState { SAVING, SAVED, FAILED, UNSUPPORTED, UNDOING, UNDO_FAILED, UNDONE }
