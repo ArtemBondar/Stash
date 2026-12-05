@@ -27,6 +27,19 @@ public struct HandoffEnvelope: Codable, Equatable {
     }
 }
 
+/// An undo carries the original capture so it remains ordered after any stale snapshot.
+public struct HandoffUndo: Codable, Equatable {
+    public let version: Int
+    public let id: UUID
+    public let capture: HandoffEnvelope
+
+    public init(id: UUID, capture: HandoffEnvelope) {
+        self.version = 1
+        self.id = id
+        self.capture = capture
+    }
+}
+
 public enum HandoffError: Error {
     case invalidEnvelope
     case conflict
@@ -91,9 +104,100 @@ public struct HandoffQueue {
     public func recoverySnapshot() throws -> [HandoffRecoveryFile] {
         try withLock {
             try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-                .filter { ["item-", ".stage-", ".quarantine-"].contains(where: $0.lastPathComponent.hasPrefix) }
+                .filter { ["item-", ".stage-", "undo-", ".undo-stage-", ".quarantine-"].contains(where: $0.lastPathComponent.hasPrefix) }
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
                 .map { HandoffRecoveryFile(name: $0.lastPathComponent, bytes: try Data(contentsOf: $0)) }
+        }
+    }
+
+    /// Commands are immutable and survive independently of capture acknowledgement.
+    public func publishUndo(_ command: HandoffUndo) throws {
+        guard command.version == 1, command.capture.version == 1,
+              !command.capture.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HandoffError.invalidEnvelope
+        }
+        try withLock {
+            try recoverUndoStages()
+            let destination = url("undo-", command.id)
+            if files.fileExists(atPath: destination.path) {
+                guard try readUndo(destination) == command else { throw HandoffError.conflict }
+                try flush(destination); try flush(root)
+                return
+            }
+            let stage = url(".undo-stage-", command.id)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode(command).write(to: stage, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+            try flush(stage); try flush(root)
+            try renameFile(stage, destination); try flush(root)
+        }
+    }
+
+    public func pendingUndo() throws -> [HandoffUndo] {
+        try withLock {
+            try recoverUndoStages()
+            return try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix("undo-") }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .map { file in
+                    do {
+                        let command = try readUndo(file)
+                        guard file.lastPathComponent == url("undo-", command.id).lastPathComponent else { throw HandoffError.corruptEntry }
+                        return command
+                    } catch HandoffError.corruptEntry {
+                        try quarantine(file); throw HandoffError.corruptEntry
+                    }
+                }
+        }
+    }
+
+    public func acknowledgeUndo(_ command: HandoffUndo) throws {
+        try withLock {
+            let file = url("undo-", command.id)
+            guard files.fileExists(atPath: file.path) else { return }
+            guard try readUndo(file) == command else { throw HandoffError.conflict }
+            try files.removeItem(at: file); try flush(root)
+        }
+    }
+
+    private func readUndo(_ file: URL) throws -> HandoffUndo {
+        let data = try Data(contentsOf: file)
+        struct Version: Decodable { let version: Int }
+        if let version = try? JSONDecoder().decode(Version.self, from: data), version.version != 1 {
+            throw HandoffError.unsupportedVersion
+        }
+        if let command = try? JSONDecoder().decode(HandoffUndo.self, from: data), command.capture.version != 1 {
+            throw HandoffError.unsupportedVersion
+        }
+        guard let command = try? JSONDecoder().decode(HandoffUndo.self, from: data),
+              command.version == 1, command.capture.version == 1,
+              !command.capture.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HandoffError.corruptEntry
+        }
+        return command
+    }
+
+    private func recoverUndoStages() throws {
+        for stage in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            where stage.lastPathComponent.hasPrefix(".undo-stage-") {
+            let command: HandoffUndo
+            do {
+                command = try readUndo(stage)
+                guard stage.lastPathComponent == url(".undo-stage-", command.id).lastPathComponent else { throw HandoffError.corruptEntry }
+            } catch HandoffError.corruptEntry {
+                try quarantine(stage); throw HandoffError.corruptEntry
+            }
+            let destination = url("undo-", command.id)
+            if files.fileExists(atPath: destination.path) {
+                let published: HandoffUndo
+                do { published = try readUndo(destination) }
+                catch HandoffError.corruptEntry { try quarantine(destination); throw HandoffError.corruptEntry }
+                guard published == command else { throw HandoffError.conflict }
+                try files.removeItem(at: stage)
+            } else {
+                try flush(stage); try renameFile(stage, destination)
+            }
+            try flush(root)
         }
     }
 

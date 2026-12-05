@@ -6,6 +6,7 @@ private let groupID = "group.org.example.stash"
 
 struct ComposeView: UIViewControllerRepresentable {
     let entries: [HandoffEnvelope]
+    let undos: [HandoffUndo]
     let revision: Int
     let queue: HandoffQueue?
 
@@ -75,17 +76,22 @@ struct ComposeView: UIViewControllerRepresentable {
         guard coordinator.submittedRevision != revision else { return }
         coordinator.submittedRevision = revision
         let captures = entries.map { SharedCapture(id: $0.id.uuidString.lowercased(), text: $0.text, createdAt: $0.createdAt) }
-        coordinator.imports.submit(entries: captures) { id in
+        let commands = undos.map { SharedUndo(id: $0.id.uuidString.lowercased(), capture: SharedCapture(id: $0.capture.id.uuidString.lowercased(), text: $0.capture.text, createdAt: $0.capture.createdAt)) }
+        coordinator.imports.submit(entries: captures, undos: commands, acknowledge: { id in
             guard let queue, let entry = entries.first(where: { $0.id.uuidString.lowercased() == id }) else { return }
             // A failed removal is safe: the database import is idempotent on the next attempt.
             DispatchQueue.global(qos: .utility).async { try? queue.acknowledge(entry) }
-        }
+        }, acknowledgeUndo: { id in
+            guard let queue, let command = undos.first(where: { $0.id.uuidString.lowercased() == id }) else { return }
+            DispatchQueue.global(qos: .utility).async { try? queue.acknowledgeUndo(command) }
+        })
     }
 }
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var entries: [HandoffEnvelope] = []
+    @State private var undos: [HandoffUndo] = []
     @State private var revision = 0
     @State private var request = 0
     @State private var opened = false
@@ -99,7 +105,7 @@ struct ContentView: View {
             if opened {
                 VStack(spacing: 0) {
                     if readFailed { failureMessage }
-                    ComposeView(entries: entries, revision: revision, queue: queue).ignoresSafeArea(.keyboard)
+                    ComposeView(entries: entries, undos: undos, revision: revision, queue: queue).ignoresSafeArea(.keyboard)
                 }
             } else if readFailed {
                 VStack(spacing: 16) {
@@ -128,11 +134,12 @@ struct ContentView: View {
         let current = request
         guard let queue else { readFailed = true; return }
         Task {
-            let result = await Task.detached { Result { try queue.pending() } }.value
+            let result = await Task.detached { Result { (try queue.pending(), try queue.pendingUndo()) } }.value
             guard current == request else { return }
             switch result {
             case .success(let pending):
-                entries = pending
+                entries = pending.0
+                undos = pending.1
                 revision += 1
                 readFailed = false
                 updateRequired = false

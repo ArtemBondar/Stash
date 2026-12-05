@@ -11,6 +11,47 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 class HandoffImportTest {
+    @Test fun undoWaitsForCommitAndReplaysWithoutUndoingLaterRestore() = runBlocking {
+        val capture = Capture("item", "text", CaptureKind.NOTE, 1)
+        var saved: Capture? = null
+        var trashed = false
+        var failAfterCommit = true
+        val mutations = mutableSetOf<String>()
+        val acknowledged = mutableListOf<String>()
+        val store = object : CaptureStore {
+            override suspend fun setFavorite(itemId: String, favorite: Boolean, mutationId: String) = Unit
+            override suspend fun setReadLater(itemId: String, readLater: Boolean, mutationId: String) = Unit
+            override suspend fun setArchived(itemId: String, archived: Boolean, mutationId: String) = Unit
+            override suspend fun setTrashed(itemId: String, value: Boolean, mutationId: String) {
+                check(saved?.id == itemId)
+                if (mutations.add(mutationId)) trashed = value
+                if (failAfterCommit) { failAfterCommit = false; error("interrupted after commit") }
+            }
+            override suspend fun collections(): List<StashCollection> = emptyList()
+            override suspend fun tags(): List<StashTag> = emptyList()
+            override suspend fun itemTags(): List<ItemTag> = emptyList()
+            override suspend fun deleteTag(id: String, mutationId: String) = Unit
+            override suspend fun renameTag(id: String, name: String, mutationId: String) = Unit
+            override suspend fun createTag(id: String, name: String) = Unit
+            override suspend fun setTag(itemId: String, tagId: String, present: Boolean, mutationId: String) = Unit
+            override suspend fun renameCollection(id: String, name: String, mutationId: String) = Unit
+            override suspend fun deleteCollection(id: String, mutationId: String) = Unit
+            override suspend fun createCollection(id: String, name: String) = Unit
+            override suspend fun setCollection(itemId: String, collectionId: String?, mutationId: String) = Unit
+            override suspend fun items(query: String) = listOfNotNull(saved)
+            override suspend fun capture(item: Capture) { check(saved == null || saved == item); saved = item }
+        }
+        assertFailsWith<IllegalStateException> { importHandoffUndo(capture, "undo", store) { acknowledged += it } }
+        assertEquals(emptyList(), acknowledged)
+        importHandoffUndo(capture, "undo", store) { acknowledged += it }
+        assertEquals(true, trashed)
+        assertEquals(listOf("undo"), acknowledged)
+        store.setTrashed(capture.id, false, "restore")
+        importHandoffCaptures(listOf(capture), store) { }
+        importHandoffUndo(capture, "undo", store) { acknowledged += it }
+        assertEquals(false, trashed)
+    }
+
     @Test fun cancellationIsNotTreatedAsAnImportFailure() = runBlocking {
         val capture = Capture("first", "first", CaptureKind.NOTE, 1)
         var retryOffered = false
