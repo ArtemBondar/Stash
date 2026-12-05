@@ -23,6 +23,7 @@ import java.awt.FileDialog
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.nio.file.FileAlreadyExistsException
+import javax.swing.JOptionPane
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,9 +59,55 @@ fun main(args: Array<String>) {
                         moveToTrash = { id, mutation -> store.setTrashed(id, true, mutation) },
                         onChanged = { clipboardRefresh++ },
                     ) }
-                Window(onCloseRequest = { if (!clipboard.busy) exitApplication() }, title = "Stash") {
+                var exporting by remember { mutableStateOf(false) }
+                val mainCapture = remember { CaptureEditorState() }
+                val tray = remember { DesktopTrayState() }
+                var quickSession by remember { mutableStateOf<QuickCaptureSession?>(null) }
+                fun exitIfSafe() {
+                    if (canExitDesktop(
+                        busy = clipboard.busy || exporting || mainCapture.saving || quickSession?.canClose == false,
+                        hasUnsavedInput = mainCapture.hasDraft || clipboard.canRetry || quickSession?.text?.isNotEmpty() == true,
+                    ) {
+                        JOptionPane.showConfirmDialog(
+                            null, "Quit Stash? Unsaved edits will be lost.", "Quit Stash",
+                            JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+                        ) == JOptionPane.YES_OPTION
+                    }) exitApplication()
+                }
+                DisposableEffect(tray) {
+                    tray.install {
+                        registerDesktopTray(
+                            showMain = { tray.showMain() },
+                            quickCapture = {
+                                if (quickSession == null) quickSession = QuickCaptureSession(store) { text, kind ->
+                                    Capture(Uuid.random().toString(), text, kind, Clock.System.now().toEpochMilliseconds())
+                                }
+                                tray.showQuickCapture()
+                            },
+                            quit = { exitIfSafe() },
+                        )
+                    }
+                    onDispose { tray.close() }
+                }
+                quickSession?.let { session ->
+                    val quickState = remember { WindowState(width = 480.dp, height = 320.dp) }
+                    Window(
+                        onCloseRequest = { if (session.canClose) quickSession = null },
+                        title = "Quick capture",
+                        state = quickState,
+                    ) {
+                        LaunchedEffect(tray.quickActivation) { activateDesktopWindow(window, quickState) }
+                        QuickCapture(session) { quickSession = null; clipboardRefresh++ }
+                    }
+                }
+                val mainState = remember { WindowState() }
+                Window(visible = tray.mainVisible, state = mainState, onCloseRequest = {
+                    if (!clipboard.busy && !exporting && !tray.closeMain()) exitIfSafe()
+                }, title = "Stash") {
+                    LaunchedEffect(tray.mainActivation) {
+                        if (tray.mainActivation > 0) activateDesktopWindow(window, mainState)
+                    }
                     val scope = rememberCoroutineScope()
-                    var exporting by remember { mutableStateOf(false) }
                     var exportStatus by remember { mutableStateOf<String?>(null) }
                     Column {
                         fun export(markdown: Boolean) {
@@ -98,7 +145,7 @@ fun main(args: Array<String>) {
                         Button(enabled = !exporting, onClick = { export(false) }) { Text("Export JSON") }
                         Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
                         exportStatus?.let { Text(it) }
-                        App(store, externalRefresh = clipboardRefresh)
+                        App(store, externalRefresh = clipboardRefresh, captureEditorState = mainCapture)
                     }
                 }
             }
