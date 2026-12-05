@@ -1,6 +1,9 @@
 package org.example.stash
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -88,7 +91,7 @@ fun main(args: Array<String>) {
                         Button(enabled = !clipboard.busy && !clipboard.canRetry, onClick = { scope.launch { clipboard.saveClipboard() } }) { Text("Save clipboard text") }
                         if (clipboard.canRetry) {
                             Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.retry() } }) { Text("Retry save") }
-                            SelectionContainer { Text(clipboard.failedText.orEmpty()) }
+                            SelectionContainer { Text(clipboard.failedText.orEmpty(), Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState())) }
                         }
                         if (clipboard.canUndo) Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.undo() } }) { Text("Undo clipboard capture") }
                         clipboard.status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
