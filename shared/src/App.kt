@@ -69,7 +69,12 @@ private val RowShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
 @Composable
-fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Boolean)? = null) {
+fun App(
+    store: CaptureStore,
+    externalRefresh: Int = 0,
+    openLink: ((String) -> Boolean)? = null,
+    captureEditorState: CaptureEditorState = remember { CaptureEditorState() },
+) {
     var fieldValue by remember { mutableStateOf(TextFieldValue("")) }
     val text = fieldValue.text
     val draft = remember { CaptureDraft() }
@@ -105,7 +110,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     var loading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
+    var saving by captureEditorState.savingState
     var undoCapture by remember { mutableStateOf<CaptureUndo?>(null) }
     var undoError by remember { mutableStateOf(false) }
     var undoComplete by remember { mutableStateOf(false) }
@@ -195,6 +200,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
                 undoComplete = false
                 saved = draft.committed(capture, savedRevision)
                 if (fieldValue.text != draft.text) fieldValue = TextFieldValue(draft.text)
+                captureEditorState.updateDraft(fieldValue.text)
                 generation.invalidate()
                 loading = true
                 refreshVersion++
@@ -204,6 +210,7 @@ fun App(store: CaptureStore, externalRefresh: Int = 0, openLink: ((String) -> Bo
     }
     val edit: (TextFieldValue) -> Unit = { value ->
         fieldValue = value
+        captureEditorState.updateDraft(value.text)
         if (value.text != draft.text) { clearDuplicateCheck(); draft.edit(value.text); saved = false }
     }
     val search: (String) -> Unit = {

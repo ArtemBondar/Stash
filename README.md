@@ -53,6 +53,8 @@ Use **Check for duplicates** in quick capture to look for an exact, case-sensiti
 
 In narrow windows, quick capture and Inbox share one scrolling view. Wider windows show quick capture, Inbox, and item details side by side. Select an Inbox row to read or copy its full original text. Use **Save to Inbox** or press **Ctrl+Enter** (**Command+Enter** on macOS) in the capture editor. Enter on its own can add a line to a note.
 
+When supported, Stash adds a system tray or menu bar icon. Choose **Quick capture** to open the capture window from another application, or **Open Stash** to return to the Inbox. Closing the main window keeps Stash running in the tray; choose **Quit** from the tray menu to exit. Stash asks for confirmation before quitting if capture text has not been saved. If the system tray is unavailable, closing the main window exits, with the same confirmation if needed. Availability depends on the desktop environment.
+
 The standalone desktop window opens with the editor focused. Paste or type a link or note, use **Shift+Enter** for a new line, and press **Enter** to save locally and close. **Escape** cancels. If a save fails, the window keeps the draft available to retry.
 
 ## Web quick capture
@@ -81,4 +83,4 @@ xcodebuild test -project iosApp/UITests/ExportUITests.xcodeproj -scheme ExportUI
 
 Replace `SIMULATOR_UDID` with the booted iPhone's identifier from `xcrun simctl list devices booted`. The test checks the system sharing service's accessibility hierarchy and may need updating for a future iOS release. It does not verify the destination or exported file contents; recovery serialization and storage snapshots have separate automated tests.
 
-On desktop, **Save clipboard text** reads the clipboard only when selected and saves supported text to the local Inbox. After saving, **Undo clipboard capture** moves it to Trash. If saving fails, retry uses the original text even if the clipboard changes. This action requires the app window; tray and global shortcuts are not implemented yet.
+On desktop, **Save clipboard text** reads the clipboard only when selected and saves supported text to the local Inbox. After saving, **Undo clipboard capture** moves it to Trash. If saving fails, retry uses the original text even if the clipboard changes. This action requires the app window; global shortcuts are not implemented yet.
