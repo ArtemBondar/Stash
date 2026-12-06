@@ -10,6 +10,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ClipboardCaptureSessionTest {
+    @Test fun pendingClipboardReadBlocksASecondRequest() = runBlocking {
+        val clipboard = CompletableDeferred<String?>()
+        var reads = 0
+        val session = ClipboardCaptureSession({ reads++; clipboard.await() },
+            { text, kind -> Capture("item", text, kind, 42) }, { "mutation" }, {}, { _, _ -> })
+        val read = launch(start = CoroutineStart.UNDISPATCHED) { session.saveClipboard() }
+        assertTrue(session.busy)
+        session.saveClipboard()
+        assertEquals(1, reads)
+        clipboard.complete("hello")
+        read.join()
+        assertTrue(session.canUndo)
+    }
     @Test fun savesOnlyAfterExplicitReadAndOffersUndoAfterCommit() = runBlocking {
         var reads = 0
         val saved = mutableListOf<Capture>()

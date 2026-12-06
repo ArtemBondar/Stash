@@ -5,8 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 
-internal class ClipboardCaptureSession(
-    private val readClipboard: () -> String?,
+class ClipboardCaptureSession(
+    private val readClipboard: suspend () -> String?,
     private val newCapture: (String, CaptureKind) -> Capture,
     private val newMutationId: () -> String,
     private val saveCapture: suspend (Capture) -> Unit,
@@ -27,7 +27,10 @@ internal class ClipboardCaptureSession(
 
     suspend fun saveClipboard() {
         if (busy || canRetry) return
-        val text = try { readClipboard() } catch (_: Exception) { null }
+        busy = true
+        val text = try { readClipboard() } catch (e: CancellationException) { throw e
+        } catch (_: Exception) { null
+        } finally { busy = false }
         if (text.isNullOrBlank()) {
             status = "Clipboard text is empty or unavailable. Copy text and try again."
             return
