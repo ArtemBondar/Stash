@@ -5,17 +5,30 @@ package org.example.stash
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 @JsFun("(id, text, kind, createdAt, profile, ok, fail) => globalThis.stashCapture(id, text, kind, createdAt, profile).then(() => ok(), e => fail(String(e), e && e.name || ''))")
 private external fun save(id: String, text: String, kind: String, createdAt: Double, profile: String, ok: () -> Unit, fail: (String, String) -> Unit)
@@ -120,26 +133,51 @@ private external fun persist(ok: (String) -> Unit, fail: (String) -> Unit)
 private external fun export(ok: (String) -> Unit, fail: (String) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashExportMarkdown().then(() => ok('Markdown export downloaded.'), e => fail(String(e)))")
 private external fun exportMarkdown(ok: (String) -> Unit, fail: (String) -> Unit)
+@JsFun("(ok, fail) => { try { if (!navigator.clipboard || !navigator.clipboard.readText) { fail(); return; } navigator.clipboard.readText().then(ok, () => fail()); } catch (_) { fail(); } }")
+private external fun readClipboard(ok: (String) -> Unit, fail: () -> Unit)
 
 // JavaScript exceptions do not cross the Wasm boundary as Kotlin exceptions.
 @JsFun("(url) => { try { window.open(url, '_blank', 'noopener,noreferrer'); return true; } catch (_) { return false; } }")
 private external fun openLink(url: String): Boolean
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalTime::class, ExperimentalUuidApi::class)
 fun main() {
     val store = BrowserStore()
     ComposeViewport {
         var status by remember { mutableStateOf("Browser storage can be cleared or evicted. Export a backup regularly.") }
         var offline by remember { mutableStateOf("Preparing offline app…") }
+        var clipboardRefresh by remember { mutableIntStateOf(0) }
+        val scope = rememberCoroutineScope()
+        val clipboard = remember { ClipboardCaptureSession(
+            readClipboard = { suspendCoroutine { c -> readClipboard({ c.resume(it) }, { c.resume(null) }) } },
+            newCapture = { text, kind -> Capture(Uuid.random().toString(), text, kind, Clock.System.now().toEpochMilliseconds()) },
+            newMutationId = { Uuid.random().toString() },
+            saveCapture = { store.capture(it) },
+            moveToTrash = { id, mutation -> store.setTrashed(id, true, mutation) },
+            onChanged = { clipboardRefresh++ },
+        ) }
         LaunchedEffect(Unit) { offlineStatus({ offline = it }, { offline = it }) }
         Column(Modifier.fillMaxSize()) {
-            Button(onClick = { persist({ status = it }, { status = it }) }) { Text("Protect storage") }
+            Row {
+                Button(enabled = !clipboard.busy && !clipboard.canRetry, onClick = {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) { clipboard.saveClipboard() }
+                }) { Text("Save clipboard text") }
+                Button(onClick = { persist({ status = it }, { status = it }) }) { Text("Protect storage") }
+            }
+            clipboard.status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            if (clipboard.canRetry) {
+                SelectionContainer { Text(clipboard.failedText.orEmpty(), Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState())) }
+                Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.retry() } }) { Text("Retry clipboard save") }
+            }
+            if (clipboard.canUndo) {
+                Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.undo() } }) { Text("Undo clipboard capture") }
+            }
             Row { Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export JSON") }
                 Button(onClick = { exportMarkdown({ status = it }, { status = "Export failed: $it" }) }) { Text("Export Markdown") } }
             Text("JSON includes pending changes; Markdown contains item state, tag IDs and original text.", Modifier.padding(horizontal = 16.dp))
             Text(status, Modifier.padding(horizontal = 16.dp))
             Text(offline, Modifier.padding(horizontal = 16.dp))
-            App(store, openLink = ::openLink)
+            App(store, externalRefresh = clipboardRefresh, openLink = ::openLink)
         }
     }
 }

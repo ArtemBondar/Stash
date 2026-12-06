@@ -69,7 +69,26 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (process.argv.includes('--undo-only')) {
+  if (process.argv.includes('--clipboard-only')) {
+    await send('Network.enable');
+    await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
+    await evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{readText: async () => { throw new Error('denied'); }} });`);
+    await clickControl(n => n.name?.value === 'Save clipboard text' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Clipboard text is empty or unavailable. Copy text and try again.'), 'clipboard denial');
+    assert.ok(!(await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Undo clipboard capture'));
+    await evaluate(`globalThis.clipboardReads = 0; Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{readText: async () => { clipboardReads++; return 'Clipboard note'; }} }); globalThis.realCapture = stashCapture; globalThis.failClipboardSave = true; globalThis.stashCapture = async (...args) => { if (failClipboardSave) { failClipboardSave = false; throw new Error('unavailable'); } return realCapture(...args); };`);
+    await clickControl(n => n.name?.value === 'Save clipboard text' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Retry clipboard save'), 'clipboard failure');
+    assert.equal(await evaluate('clipboardReads'), 1);
+    assert.ok((await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Clipboard note'));
+    await clickControl(n => n.name?.value === 'Retry clipboard save');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Undo clipboard capture'), 'clipboard save');
+    assert.equal(await evaluate('clipboardReads'), 1);
+    await clickControl(n => n.name?.value === 'Undo clipboard capture');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Moved to Trash. You can restore it there.'), 'clipboard undo');
+    assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox']); const items = tx.objectStore('items').getAll(); const outbox = tx.objectStore('outbox').getAll(); tx.oncomplete = () => { const item = items.result.find(i => i.text === 'Clipboard note'); resolve(!!item?.trashed && outbox.result.filter(o => o.itemId === item.id).length === 1); }; tx.onabort = reject; }); })()`), true);
+    console.log('PASS: explicit clipboard capture retains failed text, retries and offers undo');
+  } else if (process.argv.includes('--undo-only')) {
     await send('Network.enable');
     await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
     await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Link or text');
