@@ -127,6 +127,8 @@ private class BrowserStore : CaptureStore {
 
 @JsFun("(ok, fail) => globalThis.stashOfflineStatus(ok, fail)")
 private external fun offlineStatus(ok: (String) -> Unit, fail: (String) -> Unit)
+@JsFun("(report) => globalThis.stashStorageHealth(report)")
+private external fun storageHealth(report: (String) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashPersist(ok, fail)")
 private external fun persist(ok: (String) -> Unit, fail: (String) -> Unit)
 @JsFun("(ok, fail) => globalThis.stashExport().then(() => ok('Export downloaded.'), e => fail(String(e)))")
@@ -163,6 +165,7 @@ fun main() {
                     scope.launch(start = CoroutineStart.UNDISPATCHED) { clipboard.saveClipboard() }
                 }) { Text("Save clipboard text") }
                 Button(onClick = { persist({ status = it }, { status = it }) }) { Text("Protect storage") }
+                Button(onClick = { storageHealth { status = it } }) { Text("Check storage") }
             }
             clipboard.status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (clipboard.canRetry) {
@@ -175,7 +178,7 @@ fun main() {
             Row { Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export JSON") }
                 Button(onClick = { exportMarkdown({ status = it }, { status = "Export failed: $it" }) }) { Text("Export Markdown") } }
             Text("JSON includes pending changes; Markdown contains item state, tag IDs and original text.", Modifier.padding(horizontal = 16.dp))
-            Text(status, Modifier.padding(horizontal = 16.dp))
+            Text(status, Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite })
             Text(offline, Modifier.padding(horizontal = 16.dp))
             App(store, externalRefresh = clipboardRefresh, openLink = ::openLink)
         }
