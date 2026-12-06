@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 const openLinkOnly = process.argv.includes('--open-link-only');
 const dir = path.resolve('build/tasks/_webApp_buildWasmJsAppWasmJsDebug');
 const profile = await mkdtemp(path.join(tmpdir(), 'stash-web-test-'));
-const types = {'.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.wasm':'application/wasm', '.css':'text/css'};
+const types = {'.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.wasm':'application/wasm', '.css':'text/css', '.webmanifest':'application/manifest+json', '.png':'image/png'};
 const server = http.createServer(async (req, res) => {
   if (req.url === '/seed') { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>Seed</title>'); return; }
   try { const file = path.join(dir, decodeURIComponent(new URL(req.url, 'http://localhost').pathname === '/' ? '/index.html' : new URL(req.url, 'http://localhost').pathname));
@@ -69,7 +69,23 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (process.argv.includes('--clipboard-only')) {
+  if (process.argv.includes('--installable-only')) {
+    const manifest = await send('Page.getAppManifest');
+    assert.equal(manifest.errors.length, 0, JSON.stringify(manifest.errors));
+    assert.equal(JSON.parse(manifest.data).display, 'standalone');
+    await send('Page.navigate', {url});
+    await until(() => evaluate('!!navigator.serviceWorker.controller'), 'service worker control');
+    const installability = await send('Page.getInstallabilityErrors');
+    assert.deepEqual(installability.installabilityErrors, []);
+    await send('Network.enable');
+    await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
+    for (const resource of ['manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+      assert.equal(await evaluate(`fetch('${resource}').then(response => response.ok)`), true, resource);
+    }
+    await send('Page.navigate', {url});
+    await until(() => evaluate("typeof stashItems === 'function' && !!document.body.querySelector('div')"), 'offline installed start URL');
+    console.log('PASS: browser recognizes the manifest and cached install assets support offline launch');
+  } else if (process.argv.includes('--clipboard-only')) {
     await send('Network.enable');
     await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
     await evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{readText: async () => { throw new Error('denied'); }} });`);
