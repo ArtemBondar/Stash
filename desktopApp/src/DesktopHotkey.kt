@@ -28,7 +28,8 @@ internal data class HotkeyConfig(val modifiers: Int, val keyCode: Int) {
 }
 
 internal class DesktopHotkeyManager(
-    private val register: (HotkeyConfig) -> AutoCloseable,
+    private val register: (HotkeyConfig, () -> Unit) -> AutoCloseable,
+    private val activate: () -> Unit,
     private val save: (HotkeyConfig?) -> Unit,
 ) : AutoCloseable {
     var config: HotkeyConfig? = null
@@ -37,7 +38,7 @@ internal class DesktopHotkeyManager(
 
     fun change(next: HotkeyConfig?): Result<Unit> = runCatching {
         if (next == config) { save(next); return@runCatching }
-        val candidate = next?.let(register)
+        val candidate = next?.let { register(it, activate) }
         try { save(next) } catch (failure: Exception) { candidate?.close(); throw failure }
         val previous = registration
         config = next
@@ -45,7 +46,7 @@ internal class DesktopHotkeyManager(
         previous?.close()
     }
 
-    fun restore(next: HotkeyConfig) { registration = register(next); config = next }
+    fun restore(next: HotkeyConfig) { registration = register(next, activate); config = next }
     override fun close() { registration?.close(); registration = null; config = null }
 }
 
@@ -108,7 +109,7 @@ internal fun registerMacHotkey(config: HotkeyConfig, activate: () -> Unit): Auto
     }
 }
 
-internal fun configureDesktopHotkey(manager: DesktopHotkeyManager) {
+internal fun configureDesktopHotkey(manager: DesktopHotkeyManager, title: String) {
     val current = manager.config
     val key = javax.swing.JComboBox((listOf("Choose a function key") + hotkeyKeys.keys).toTypedArray())
     if (current != null) key.selectedItem = hotkeyKeys.entries.first { it.value == current.keyCode }.key
@@ -121,7 +122,7 @@ internal fun configureDesktopHotkey(manager: DesktopHotkeyManager) {
         add(key); add(command); add(option); add(control)
     }
     val options = arrayOf("Save", "Disable", "Cancel")
-    when (javax.swing.JOptionPane.showOptionDialog(null, panel, "Quick capture shortcut", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE, null, options, options[2])) {
+    when (javax.swing.JOptionPane.showOptionDialog(null, panel, title, javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE, null, options, options[2])) {
         0 -> {
             val modifiers = (if (command.isSelected) 256 else 0) or (if (option.isSelected) 2048 else 0) or (if (control.isSelected) 4096 else 0)
             val keyCode = hotkeyKeys[key.selectedItem as String]

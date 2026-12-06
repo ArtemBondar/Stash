@@ -6,6 +6,31 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DesktopHotkeyTest {
+    @Test fun distinctShortcutsDispatchTheirOwnActionsAndRejectCollision() {
+        val callbacks = mutableMapOf<HotkeyConfig, () -> Unit>()
+        val register: (HotkeyConfig, () -> Unit) -> AutoCloseable = { config, activate ->
+            check(config !in callbacks) { "conflict" }
+            callbacks[config] = activate
+            AutoCloseable { callbacks.remove(config) }
+        }
+        var quick = 0
+        var clipboard = 0
+        val first = DesktopHotkeyManager(register, { quick++ }, {})
+        val second = DesktopHotkeyManager(register, { clipboard++ }, {})
+        val quickKey = HotkeyConfig(256, 122)
+        val clipboardKey = HotkeyConfig(256, 120)
+        assertTrue(first.change(quickKey).isSuccess)
+        assertTrue(second.change(quickKey).isFailure)
+        assertTrue(second.change(clipboardKey).isSuccess)
+        callbacks.getValue(quickKey)()
+        callbacks.getValue(clipboardKey)()
+        assertEquals(1, quick)
+        assertEquals(1, clipboard)
+        first.close()
+        second.close()
+        assertTrue(callbacks.isEmpty())
+    }
+
     @Test fun rejectsUnmodifiedOrUnknownKeys() {
         assertEquals(null, HotkeyConfig.parse("0:103"))
         assertEquals(null, HotkeyConfig.parse("4352:999"))
@@ -32,7 +57,8 @@ class DesktopHotkeyTest {
         val old = HotkeyConfig(4352, 103)
         val next = HotkeyConfig(4352, 111)
         val manager = DesktopHotkeyManager(
-            register = { config -> if (config == next) error("conflict") else { active.add(config); AutoCloseable { active.remove(config) } } },
+            register = { config, _ -> if (config == next) error("conflict") else { active.add(config); AutoCloseable { active.remove(config) } } },
+            activate = {},
             save = { saved = it },
         )
         assertTrue(manager.change(old).isSuccess)
@@ -48,7 +74,8 @@ class DesktopHotkeyTest {
         val old = HotkeyConfig(4352, 103)
         val next = HotkeyConfig(4352, 111)
         val manager = DesktopHotkeyManager(
-            register = { config -> active.add(config); AutoCloseable { active.remove(config) } },
+            register = { config, _ -> active.add(config); AutoCloseable { active.remove(config) } },
+            activate = {},
             save = { if (it == next) error("disk full") },
         )
         assertTrue(manager.change(old).isSuccess)
