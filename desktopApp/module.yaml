@@ -1,6 +1,7 @@
 product: jvm/app
 
 dependencies:
+  - org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0
   - net.java.dev.jna:jna:5.12.0
   - net.java.dev.jna:jna-platform:5.12.0
   - androidx.room3:room3-runtime:3.0.3

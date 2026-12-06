@@ -61,6 +61,8 @@ fun main(args: Array<String>) {
                         onChanged = { clipboardRefresh++ },
                     ) }
                 var exporting by remember { mutableStateOf(false) }
+                var loadingImport by remember { mutableStateOf(false) }
+                var importSession by remember { mutableStateOf<TelegramImportSession?>(null) }
                 val applicationScope = rememberCoroutineScope()
                 var clipboardFeedbackVisible by remember { mutableStateOf(false) }
                 var clipboardFeedbackActivation by remember { mutableIntStateOf(0) }
@@ -106,7 +108,7 @@ fun main(args: Array<String>) {
                 fun exitIfSafe() {
                     val quickSession = quickLauncher.session
                     if (canExitDesktop(
-                        busy = clipboard.busy || exporting || mainCapture.saving || quickSession?.canClose == false,
+                        busy = clipboard.busy || exporting || loadingImport || importSession?.busy == true || mainCapture.saving || quickSession?.canClose == false,
                         hasUnsavedInput = mainCapture.hasDraft || clipboard.canRetry || quickSession?.hasDraft == true,
                     ) {
                         JOptionPane.showConfirmDialog(
@@ -137,6 +139,13 @@ fun main(args: Array<String>) {
                         QuickCapture(session, close = quickLauncher::close, onChanged = { clipboardRefresh++ })
                     }
                 }
+                importSession?.let { session ->
+                    Window(
+                        onCloseRequest = { if (!session.busy) importSession = null },
+                        title = "Import Telegram Saved Messages",
+                        state = remember { WindowState(width = 640.dp, height = 600.dp) },
+                    ) { TelegramImportView(session) { importSession = null } }
+                }
                 if (clipboardFeedbackVisible) {
                     val feedbackState = remember { WindowState(width = 420.dp, height = 260.dp) }
                     Window(
@@ -157,7 +166,42 @@ fun main(args: Array<String>) {
                     }
                     val scope = rememberCoroutineScope()
                     var exportStatus by remember { mutableStateOf<String?>(null) }
+                    var importStatus by remember { mutableStateOf<String?>(null) }
                     Column {
+                        fun importTelegram() {
+                            if (importSession != null) return
+                            val dialog = FileDialog(window, "Choose Telegram Saved Messages JSON", FileDialog.LOAD)
+                            dialog.isVisible = true
+                            val name = dialog.file
+                            val folder = dialog.directory
+                            dialog.dispose()
+                            if (name != null && folder != null) {
+                                loadingImport = true
+                                importStatus = null
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    try {
+                                        val input = withContext(Dispatchers.IO) {
+                                            File(folder, name).inputStream().use { it.readNBytes(8 * 1024 * 1024 + 1) }
+                                        }
+                                        require(input.size <= 8 * 1024 * 1024) { "The export exceeds the 8 MiB limit." }
+                                        val parsed = withContext(Dispatchers.Default) {
+                                            val text = try { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(input)).toString() }
+                                                catch (_: java.nio.charset.CharacterCodingException) { throw IllegalArgumentException("The export is not valid UTF-8.") }
+                                            parseTelegramExport(text)
+                                        }
+                                        val existing = store.items()
+                                        importSession = TelegramImportSession(parsed, existing, store, { message ->
+                                            Capture(Uuid.random().toString(), message.text, classifyCapture(message.text), message.createdAt)
+                                        }, { clipboardRefresh++ })
+                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                                    } catch (e: IllegalArgumentException) {
+                                        importStatus = e.message ?: "Could not read this export."
+                                    } catch (_: Exception) {
+                                        importStatus = "Could not read this export. Please try again."
+                                    } finally { loadingImport = false }
+                                }
+                            }
+                        }
                         fun export(markdown: Boolean) {
                             val dialog = FileDialog(window, if (markdown) "Save Markdown export" else "Save JSON backup", FileDialog.SAVE).apply {
                                 file = if (markdown) "stash-export.md" else "stash-backup.json"
@@ -198,6 +242,8 @@ fun main(args: Array<String>) {
                         Button(enabled = !exporting, onClick = { export(false) }) { Text("Export JSON") }
                         Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
                         exportStatus?.let { Text(it) }
+                        Button(enabled = !loadingImport && importSession == null, onClick = ::importTelegram) { Text("Import Telegram JSON") }
+                        importStatus?.let { Text(it) }
                         App(store, externalRefresh = clipboardRefresh, captureEditorState = mainCapture)
                     }
                 }
