@@ -23,7 +23,7 @@ import kotlin.uuid.Uuid
 @Composable
 internal fun ClipboardCaptureControls(store: CaptureStore, onChange: () -> Unit) {
     val session = remember(store) {
-        ClipboardCaptureSession(
+        IosClipboardCaptureSession(
             create = { text -> Capture(Uuid.random().toString(), text, classifyCapture(text), Clock.System.now().toEpochMilliseconds()) },
             persist = { store.capture(it) },
             trash = { id, mutation -> store.setTrashed(id, true, mutation) },

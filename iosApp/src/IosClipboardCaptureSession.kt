@@ -1,7 +1,9 @@
 package org.example.stash
 
-/** Retains identity across uncertain writes, without reading the clipboard itself. */
-internal class ClipboardCaptureSession(
+/** Retains identity across uncertain writes, without reading the clipboard itself.
+ * The iOS-specific name avoids colliding with the shared clipboard session at native link time.
+ */
+internal class IosClipboardCaptureSession(
     private val create: (String) -> Capture,
     private val persist: suspend (Capture) -> Unit,
     private val trash: suspend (String, String) -> Unit,
