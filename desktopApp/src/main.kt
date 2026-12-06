@@ -70,13 +70,14 @@ fun main(args: Array<String>) {
                 } }
                 val mainCapture = remember { CaptureEditorState() }
                 val tray = remember { DesktopTrayState() }
-                var quickSession by remember { mutableStateOf<QuickCaptureSession?>(null) }
-                fun openQuickCapture() {
-                    if (quickSession == null || (quickSession?.saved == true && quickSession?.canClose == true)) quickSession = QuickCaptureSession(store) { text, kind ->
+                val quickLauncher = remember { QuickCaptureLauncher(
+                    createSession = { QuickCaptureSession(store) { text, kind ->
                         Capture(Uuid.random().toString(), text, kind, Clock.System.now().toEpochMilliseconds())
-                    }
-                    tray.showQuickCapture()
-                }
+                    } },
+                    activate = tray::showQuickCapture,
+                ) }
+                val quickSession = quickLauncher.session
+                fun openQuickCapture() = quickLauncher.open()
                 val isMac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
                 fun saveClipboardFromShortcut() {
                     applicationScope.launch(start = CoroutineStart.UNDISPATCHED) { trayClipboard.capture() }
@@ -103,6 +104,7 @@ fun main(args: Array<String>) {
                     onDispose { quickHotkey.close(); clipboardHotkey.close() }
                 }
                 fun exitIfSafe() {
+                    val quickSession = quickLauncher.session
                     if (canExitDesktop(
                         busy = clipboard.busy || exporting || mainCapture.saving || quickSession?.canClose == false,
                         hasUnsavedInput = mainCapture.hasDraft || clipboard.canRetry || quickSession?.hasDraft == true,
@@ -127,12 +129,12 @@ fun main(args: Array<String>) {
                 quickSession?.let { session ->
                     val quickState = remember { WindowState(width = 480.dp, height = 320.dp) }
                     Window(
-                        onCloseRequest = { if (session.canClose) quickSession = null },
+                        onCloseRequest = quickLauncher::close,
                         title = "Quick capture",
                         state = quickState,
                     ) {
                         LaunchedEffect(tray.quickActivation) { activateDesktopWindow(window, quickState) }
-                        QuickCapture(session, close = { quickSession = null }, onChanged = { clipboardRefresh++ })
+                        QuickCapture(session, close = quickLauncher::close, onChanged = { clipboardRefresh++ })
                     }
                 }
                 if (clipboardFeedbackVisible) {
@@ -181,6 +183,7 @@ fun main(args: Array<String>) {
                                 }
                             }
                         }
+                        Button(onClick = ::openQuickCapture) { Text("Open Quick capture") }
                         Button(enabled = !clipboard.busy && !clipboard.canRetry, onClick = { scope.launch { clipboard.saveClipboard() } }) { Text("Save clipboard text") }
                         if (clipboard.canRetry) {
                             Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.retry() } }) { Text("Retry save") }
