@@ -12,17 +12,17 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun TelegramImportView(session: TelegramImportSession, close: () -> Unit) {
+internal fun ImportView(session: ImportSession, bookmarks: Boolean = false, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     Column(Modifier.padding(16.dp)) {
-        Text("Review Telegram Saved Messages")
-        Text("${session.entries.size} text messages found; ${session.skipped.size} unsupported or invalid records skipped.")
+        Text(if (bookmarks) "Review browser bookmarks" else "Review Telegram Saved Messages")
+        Text("${session.entries.size} ${if (bookmarks) "bookmarks" else "text messages"} found; ${session.skipped.size} unsupported or invalid records skipped.")
         Text("${session.duplicateCount} exact text matches in Stash or earlier in this export. This is a snapshot.")
         Row {
             Checkbox(checked = session.includeDuplicates, onCheckedChange = { session.includeDuplicates = it }, enabled = !session.started)
             Text("Import exact duplicates too")
         }
-        Text("Attachments, hidden link destinations and message metadata are not imported.")
+        Text(if (bookmarks) "Bookmark titles, folders and other metadata are not imported." else "Attachments, hidden link destinations and message metadata are not imported.")
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(session.entries) { entry ->
                 Column(Modifier.padding(vertical = 6.dp)) {
