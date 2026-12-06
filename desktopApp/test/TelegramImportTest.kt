@@ -7,6 +7,23 @@ import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 
 class TelegramImportTest {
+    @Test fun importOnlyIncludesSelectedEntries() = runBlocking {
+        val directory = Files.createTempDirectory("stash-selective-import")
+        val db = Room.databaseBuilder<StashDatabase>(directory.resolve("stash.db").toString())
+            .setDriver(BundledSQLiteDriver()).build()
+        try {
+            val store = RoomCaptureStore(db)
+            var id = 0
+            val session = ImportSession(
+                ImportPreview(listOf(ImportMessage("first", 1), ImportMessage("second", 2)), emptyList()),
+                emptyList(), store, { message -> Capture("${++id}", message.text, classifyCapture(message.text), message.createdAt) }, {},
+            )
+            session.entries[0].selected = false
+            session.run()
+            assertEquals(listOf("second"), store.items().map { it.text })
+            assertEquals(1, session.saved)
+        } finally { db.close(); directory.toFile().deleteRecursively() }
+    }
     @Test fun parsesTextAndEntitiesAndReportsUnsupportedRecords() {
         val result = parseTelegramExport("""{
             "name":"Saved Messages", "type":"personal_chat", "messages":[

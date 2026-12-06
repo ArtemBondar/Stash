@@ -33,7 +33,7 @@ internal class ImportSession(
         error = null
         try {
             for (entry in entries) {
-                if (entry.done || (entry.duplicate && !includeDuplicates)) continue
+                if (entry.done || !entry.selected || (entry.duplicate && !includeDuplicates)) continue
                 store.capture(entry.capture)
                 entry.done = true
                 saved++
@@ -49,5 +49,6 @@ internal class ImportSession(
 }
 
 internal class ImportEntry(val capture: Capture, val duplicate: Boolean) {
+    var selected by mutableStateOf(true)
     var done = false
 }
