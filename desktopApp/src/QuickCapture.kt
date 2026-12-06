@@ -151,6 +151,7 @@ internal class QuickCaptureSession(
 internal fun QuickCapture(session: QuickCaptureSession, close: () -> Unit, onChanged: () -> Unit = {}) {
     var value by remember(session) { mutableStateOf(TextFieldValue(session.text)) }
     val focus = remember { FocusRequester() }
+    val doneFocus = remember { FocusRequester() }
     var enterPressed by remember(session) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val save = { scope.launch(start = CoroutineStart.UNDISPATCHED) { if (session.save()) onChanged() }; Unit }
@@ -174,6 +175,7 @@ internal fun QuickCapture(session: QuickCaptureSession, close: () -> Unit, onCha
                 }
             }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (session.saved) {
+                    LaunchedEffect(session.undoing) { if (!session.undoing) doneFocus.requestFocus() }
                     Text(
                         session.undoError ?: if (session.canUndo) "Saved to Inbox." else "Moved to Trash. You can restore it there.",
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -182,7 +184,7 @@ internal fun QuickCapture(session: QuickCaptureSession, close: () -> Unit, onCha
                         enabled = !session.undoing,
                         onClick = { scope.launch(start = CoroutineStart.UNDISPATCHED) { if (session.undo()) onChanged() } },
                     ) { Text(if (session.undoing) "Moving to Trash…" else "Undo capture") }
-                    Button(enabled = session.canClose, onClick = close) { Text("Done") }
+                    Button(enabled = session.canClose, onClick = close, modifier = Modifier.focusRequester(doneFocus)) { Text("Done") }
                 } else {
                     LaunchedEffect(session.saving) { if (!session.saving) focus.requestFocus() }
                     OutlinedTextField(
