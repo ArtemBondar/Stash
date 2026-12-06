@@ -51,7 +51,7 @@ try {
   await send('Runtime.enable'); await send('Log.enable');
   await until(() => evaluate("location.pathname === '/seed' && document.readyState === 'complete'"), 'seed page');
   await evaluate(`new Promise((resolve, reject) => { const request = indexedDB.open('stash', 1); request.onupgradeneeded = () => { const db = request.result; const items = db.createObjectStore('items', {keyPath:'id'}); const outbox = db.createObjectStore('outbox', {keyPath:'id'}); items.add({id:'legacy', text:'legacy item', kind:'NOTE', createdAt:1, profile:'local'}); if (${process.argv.includes('--sort-only')}) { items.add({id:'alpha', text:'alpha item', kind:'NOTE', createdAt:2, profile:'local'}); items.add({id:'zulu', text:'zulu item', kind:'NOTE', createdAt:3, profile:'local'}); } outbox.add({id:'legacy', itemId:'legacy', profile:'local'}); }; request.onsuccess = () => { request.result.close(); resolve(true); }; request.onerror = () => reject(request.error); })`);
-  await send('Emulation.setDeviceMetricsOverride', {width:1000, height:1400, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
+  await send('Emulation.setDeviceMetricsOverride', process.argv.includes('--responsive-controls-only') ? {width:320, height:720, deviceScaleFactor:1, mobile:true} : {width:1000, height:1400, deviceScaleFactor:1, mobile:false}); await send('Page.navigate', {url}); await until(() => evaluate("!!document.body.querySelector('div')"), 'Compose root');
   await send('Accessibility.enable');
   await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Save to Inbox'), 'capture control');
   assert.equal(await evaluate(`(async () => { const db = await openDatabase(); return await new Promise((resolve, reject) => { const tx = db.transaction(['items', 'outbox', 'favoriteMutations']); const item = tx.objectStore('items').get('legacy'); const outbox = tx.objectStore('outbox').get('legacy'); tx.oncomplete = () => resolve(db.version === 11 && item.result.text === 'legacy item' && outbox.result.id === 'legacy'); tx.onabort = reject; }); })()`), true);
@@ -69,7 +69,22 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (process.argv.includes('--storage-health-only')) {
+  if (process.argv.includes('--responsive-controls-only')) {
+    for (const name of ['Save clipboard text', 'Protect storage', 'Check storage', 'Export JSON', 'Export Markdown']) {
+      const node = await until(async () => (await send('Accessibility.getFullAXTree')).nodes.find(n => n.role?.value === 'button' && n.name?.value === name), `control ${name}`);
+      const {model} = await send('DOM.getBoxModel', {backendNodeId:node.backendDOMNodeId});
+      const xs = [model.border[0], model.border[2], model.border[4], model.border[6]];
+      assert.ok(Math.min(...xs) >= 0 && Math.max(...xs) <= 320 && Math.max(...xs) - Math.min(...xs) >= 48, `${name} is clipped: ${xs}`);
+    }
+    await clickControl(n => n.name?.value === 'Check storage' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value?.includes('Persistent storage:')), 'storage check response');
+    await clickControl(n => n.role?.value === 'textbox' && n.name?.value === 'Link or text');
+    await send('Input.insertText', {text:'Narrow screen capture'});
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.role?.value === 'textbox' && n.value?.value === 'Narrow screen capture'), 'narrow screen draft');
+    await clickControl(n => n.name?.value === 'Save to Inbox' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value === 'Undo last capture'), 'narrow screen capture saved');
+    console.log('PASS: web capture and backup controls fit and work on a narrow viewport');
+  } else if (process.argv.includes('--storage-health-only')) {
     await send('Network.enable');
     await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
     await evaluate(`Object.defineProperty(navigator, 'storage', {configurable:true, value:{persisted:async () => false, estimate:async () => ({usage:1048576, quota:10485760})}})`);
