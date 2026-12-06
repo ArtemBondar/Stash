@@ -54,8 +54,8 @@ class TelegramImportTest {
                 }
             }
             var id = 0
-            val session = TelegramImportSession(
-                TelegramExport(listOf(TelegramMessage("a", 1), TelegramMessage("b", 2), TelegramMessage("a", 3)), emptyList()),
+            val session = ImportSession(
+                ImportPreview(listOf(ImportMessage("a", 1), ImportMessage("b", 2), ImportMessage("a", 3)), emptyList()),
                 emptyList(), store, { message -> Capture("${++id}", message.text, classifyCapture(message.text), message.createdAt) }, {},
             )
             assertEquals(1, session.duplicateCount)
@@ -67,8 +67,8 @@ class TelegramImportTest {
             assertEquals(2, session.saved)
             assertEquals(listOf("1", "2", "2"), attempts)
             assertEquals(setOf("a", "b"), room.items().map { it.text }.toSet())
-            val include = TelegramImportSession(
-                TelegramExport(listOf(TelegramMessage("a", 4)), emptyList()), room.items(), store,
+            val include = ImportSession(
+                ImportPreview(listOf(ImportMessage("a", 4)), emptyList()), room.items(), store,
                 { message -> Capture("3", message.text, classifyCapture(message.text), message.createdAt) }, {},
             )
             assertEquals(1, include.duplicateCount)

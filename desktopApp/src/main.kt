@@ -1,6 +1,7 @@
 package org.example.stash
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -10,6 +11,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
@@ -62,7 +65,8 @@ fun main(args: Array<String>) {
                     ) }
                 var exporting by remember { mutableStateOf(false) }
                 var loadingImport by remember { mutableStateOf(false) }
-                var importSession by remember { mutableStateOf<TelegramImportSession?>(null) }
+                var importSession by remember { mutableStateOf<ImportSession?>(null) }
+                var importingBookmarks by remember { mutableStateOf(false) }
                 val applicationScope = rememberCoroutineScope()
                 var clipboardFeedbackVisible by remember { mutableStateOf(false) }
                 var clipboardFeedbackActivation by remember { mutableIntStateOf(0) }
@@ -142,9 +146,9 @@ fun main(args: Array<String>) {
                 importSession?.let { session ->
                     Window(
                         onCloseRequest = { if (!session.busy) importSession = null },
-                        title = "Import Telegram Saved Messages",
+                        title = if (importingBookmarks) "Import browser bookmarks" else "Import Telegram Saved Messages",
                         state = remember { WindowState(width = 640.dp, height = 600.dp) },
-                    ) { TelegramImportView(session) { importSession = null } }
+                    ) { ImportView(session, importingBookmarks) { importSession = null } }
                 }
                 if (clipboardFeedbackVisible) {
                     val feedbackState = remember { WindowState(width = 420.dp, height = 260.dp) }
@@ -168,9 +172,9 @@ fun main(args: Array<String>) {
                     var exportStatus by remember { mutableStateOf<String?>(null) }
                     var importStatus by remember { mutableStateOf<String?>(null) }
                     Column {
-                        fun importTelegram() {
+                        fun importFile(bookmarks: Boolean) {
                             if (importSession != null) return
-                            val dialog = FileDialog(window, "Choose Telegram Saved Messages JSON", FileDialog.LOAD)
+                            val dialog = FileDialog(window, if (bookmarks) "Choose bookmarks HTML" else "Choose Telegram Saved Messages JSON", FileDialog.LOAD)
                             dialog.isVisible = true
                             val name = dialog.file
                             val folder = dialog.directory
@@ -187,10 +191,11 @@ fun main(args: Array<String>) {
                                         val parsed = withContext(Dispatchers.Default) {
                                             val text = try { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(input)).toString() }
                                                 catch (_: java.nio.charset.CharacterCodingException) { throw IllegalArgumentException("The export is not valid UTF-8.") }
-                                            parseTelegramExport(text)
+                                            if (bookmarks) parseBookmarkExport(text) else parseTelegramExport(text)
                                         }
                                         val existing = store.items()
-                                        importSession = TelegramImportSession(parsed, existing, store, { message ->
+                                        importingBookmarks = bookmarks
+                                        importSession = ImportSession(parsed, existing, store, { message ->
                                             Capture(Uuid.random().toString(), message.text, classifyCapture(message.text), message.createdAt)
                                         }, { clipboardRefresh++ })
                                     } catch (e: kotlinx.coroutines.CancellationException) { throw e
@@ -242,7 +247,14 @@ fun main(args: Array<String>) {
                         Button(enabled = !exporting, onClick = { export(false) }) { Text("Export JSON") }
                         Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
                         exportStatus?.let { Text(it) }
-                        Button(enabled = !loadingImport && importSession == null, onClick = ::importTelegram) { Text("Import Telegram JSON") }
+                        var importMenuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            Button(enabled = !loadingImport && importSession == null, onClick = { importMenuOpen = true }) { Text("Import") }
+                            DropdownMenu(expanded = importMenuOpen, onDismissRequest = { importMenuOpen = false }) {
+                                DropdownMenuItem(text = { Text("Telegram JSON") }, onClick = { importMenuOpen = false; importFile(false) })
+                                DropdownMenuItem(text = { Text("Browser bookmarks") }, onClick = { importMenuOpen = false; importFile(true) })
+                            }
+                        }
                         importStatus?.let { Text(it) }
                         App(store, externalRefresh = clipboardRefresh, captureEditorState = mainCapture)
                     }
