@@ -3,7 +3,8 @@
 package org.example.stash
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -142,7 +143,7 @@ private external fun readClipboard(ok: (String) -> Unit, fail: () -> Unit)
 @JsFun("(url) => { try { window.open(url, '_blank', 'noopener,noreferrer'); return true; } catch (_) { return false; } }")
 private external fun openLink(url: String): Boolean
 
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalTime::class, ExperimentalUuidApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalTime::class, ExperimentalUuidApi::class, ExperimentalLayoutApi::class)
 fun main() {
     val store = BrowserStore()
     ComposeViewport {
@@ -160,7 +161,7 @@ fun main() {
         ) }
         LaunchedEffect(Unit) { offlineStatus({ offline = it }, { offline = it }) }
         Column(Modifier.fillMaxSize()) {
-            Row {
+            FlowRow {
                 Button(enabled = !clipboard.busy && !clipboard.canRetry, onClick = {
                     scope.launch(start = CoroutineStart.UNDISPATCHED) { clipboard.saveClipboard() }
                 }) { Text("Save clipboard text") }
@@ -175,7 +176,7 @@ fun main() {
             if (clipboard.canUndo) {
                 Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.undo() } }) { Text("Undo clipboard capture") }
             }
-            Row { Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export JSON") }
+            FlowRow { Button(onClick = { export({ status = it }, { status = "Export failed: $it" }) }) { Text("Export JSON") }
                 Button(onClick = { exportMarkdown({ status = it }, { status = "Export failed: $it" }) }) { Text("Export Markdown") } }
             Text("JSON includes pending changes; Markdown contains item state, tag IDs and original text.", Modifier.padding(horizontal = 16.dp))
             Text(status, Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite })
