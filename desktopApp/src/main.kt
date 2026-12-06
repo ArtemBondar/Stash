@@ -78,17 +78,29 @@ fun main(args: Array<String>) {
                     tray.showQuickCapture()
                 }
                 val isMac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
-                val hotkeyFile = remember { HotkeyFile(File(directory, "quick-capture-hotkey")) }
-                val hotkeyManager = remember {
-                    DesktopHotkeyManager(register = { registerMacHotkey(it, ::openQuickCapture) }, save = hotkeyFile::write)
+                fun saveClipboardFromShortcut() {
+                    applicationScope.launch(start = CoroutineStart.UNDISPATCHED) { trayClipboard.capture() }
                 }
-                DisposableEffect(hotkeyManager) {
+                val quickHotkeyFile = remember { HotkeyFile(File(directory, "quick-capture-hotkey")) }
+                val clipboardHotkeyFile = remember { HotkeyFile(File(directory, "clipboard-capture-hotkey")) }
+                val quickHotkey = remember {
+                    DesktopHotkeyManager(::registerMacHotkey, ::openQuickCapture, quickHotkeyFile::write)
+                }
+                val clipboardHotkey = remember {
+                    DesktopHotkeyManager(::registerMacHotkey, ::saveClipboardFromShortcut, clipboardHotkeyFile::write)
+                }
+                DisposableEffect(quickHotkey, clipboardHotkey) {
                     if (isMac) {
-                        runCatching { hotkeyFile.read()?.let(hotkeyManager::restore) }.exceptionOrNull()?.let {
-                            JOptionPane.showMessageDialog(null, it.message ?: "Could not restore shortcut.", "Quick capture shortcut unavailable", JOptionPane.ERROR_MESSAGE)
+                        listOf(
+                            Triple(quickHotkeyFile, quickHotkey, "Quick capture"),
+                            Triple(clipboardHotkeyFile, clipboardHotkey, "Clipboard capture"),
+                        ).forEach { (file, manager, name) ->
+                            runCatching { file.read()?.let(manager::restore) }.exceptionOrNull()?.let {
+                                JOptionPane.showMessageDialog(null, it.message ?: "Could not restore shortcut.", "$name shortcut unavailable", JOptionPane.ERROR_MESSAGE)
+                            }
                         }
                     }
-                    onDispose { hotkeyManager.close() }
+                    onDispose { quickHotkey.close(); clipboardHotkey.close() }
                 }
                 fun exitIfSafe() {
                     if (canExitDesktop(
@@ -106,7 +118,7 @@ fun main(args: Array<String>) {
                         registerDesktopTray(
                             showMain = { tray.showMain() },
                             quickCapture = ::openQuickCapture,
-                            saveClipboard = { applicationScope.launch(start = CoroutineStart.UNDISPATCHED) { trayClipboard.capture() } },
+                            saveClipboard = ::saveClipboardFromShortcut,
                             quit = { exitIfSafe() },
                         )
                     }
@@ -176,7 +188,10 @@ fun main(args: Array<String>) {
                         }
                         if (clipboard.canUndo) Button(enabled = !clipboard.busy, onClick = { scope.launch { clipboard.undo() } }) { Text("Undo clipboard capture") }
                         clipboard.status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-                        if (isMac) Button(onClick = { configureDesktopHotkey(hotkeyManager) }) { Text("Configure quick capture shortcut") }
+                        if (isMac) {
+                            Button(onClick = { configureDesktopHotkey(quickHotkey, "Quick capture shortcut") }) { Text("Configure quick capture shortcut") }
+                            Button(onClick = { configureDesktopHotkey(clipboardHotkey, "Clipboard capture shortcut") }) { Text("Configure clipboard capture shortcut") }
+                        }
                         Button(enabled = !exporting, onClick = { export(false) }) { Text("Export JSON") }
                         Button(enabled = !exporting, onClick = { export(true) }) { Text("Export Markdown") }
                         exportStatus?.let { Text(it) }
