@@ -49,7 +49,7 @@ class QuickCaptureDuplicateTest {
             val session = QuickCaptureSession(store) { text, kind -> Capture("second", text, kind, 2) }
             session.edit("persisted note")
             session.checkDuplicates()
-            assertEquals("An exact match already exists. You can still save.", session.duplicateStatus)
+            assertEquals("Exact matches: Inbox 1. You can still save.", session.duplicateStatus)
             assertTrue(session.save())
             assertEquals(setOf("first", "second"), store.items().map { it.id }.toSet())
         } finally { reopened.close(); directory.toFile().deleteRecursively() }
@@ -60,7 +60,24 @@ class QuickCaptureDuplicateTest {
         val session = session(store)
         session.edit("same")
         session.checkDuplicates()
-        assertEquals("An exact match already exists. You can still save.", session.duplicateStatus)
+        assertEquals("Exact matches: Trash 1. You can still save.", session.duplicateStatus)
+        assertTrue(session.save())
+        assertEquals("same", store.saved.single().text)
+    }
+
+    @Test fun reportsExactMatchCountsByLocation() = runBlocking {
+        val store = Store().apply { read = { listOf(
+            Capture("1", "same", CaptureKind.NOTE, 1),
+            Capture("2", "same", CaptureKind.NOTE, 2, archived = true),
+            Capture("3", "same", CaptureKind.NOTE, 3, archived = true),
+            Capture("4", "same", CaptureKind.NOTE, 4, trashed = true),
+            Capture("5", "same more", CaptureKind.NOTE, 5),
+            Capture("6", "SAME", CaptureKind.NOTE, 6),
+        ) } }
+        val session = session(store)
+        session.edit("same")
+        session.checkDuplicates()
+        assertEquals("Exact matches: Inbox 1 · Archive 2 · Trash 1. You can still save.", session.duplicateStatus)
         assertTrue(session.save())
         assertEquals("same", store.saved.single().text)
     }
