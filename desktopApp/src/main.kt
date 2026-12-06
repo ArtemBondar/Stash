@@ -72,7 +72,7 @@ fun main(args: Array<String>) {
                 val tray = remember { DesktopTrayState() }
                 var quickSession by remember { mutableStateOf<QuickCaptureSession?>(null) }
                 fun openQuickCapture() {
-                    if (quickSession == null) quickSession = QuickCaptureSession(store) { text, kind ->
+                    if (quickSession == null || (quickSession?.saved == true && quickSession?.canClose == true)) quickSession = QuickCaptureSession(store) { text, kind ->
                         Capture(Uuid.random().toString(), text, kind, Clock.System.now().toEpochMilliseconds())
                     }
                     tray.showQuickCapture()
@@ -105,7 +105,7 @@ fun main(args: Array<String>) {
                 fun exitIfSafe() {
                     if (canExitDesktop(
                         busy = clipboard.busy || exporting || mainCapture.saving || quickSession?.canClose == false,
-                        hasUnsavedInput = mainCapture.hasDraft || clipboard.canRetry || quickSession?.text?.isNotEmpty() == true,
+                        hasUnsavedInput = mainCapture.hasDraft || clipboard.canRetry || quickSession?.hasDraft == true,
                     ) {
                         JOptionPane.showConfirmDialog(
                             null, "Quit Stash? Unsaved edits will be lost.", "Quit Stash",
@@ -132,7 +132,7 @@ fun main(args: Array<String>) {
                         state = quickState,
                     ) {
                         LaunchedEffect(tray.quickActivation) { activateDesktopWindow(window, quickState) }
-                        QuickCapture(session) { quickSession = null; clipboardRefresh++ }
+                        QuickCapture(session, close = { quickSession = null }, onChanged = { clipboardRefresh++ })
                     }
                 }
                 if (clipboardFeedbackVisible) {

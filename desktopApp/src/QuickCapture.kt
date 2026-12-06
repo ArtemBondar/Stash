@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 
 internal class QuickCaptureSession(
     private val store: CaptureStore,
+    private val newMutationId: () -> String = { java.util.UUID.randomUUID().toString() },
     private val newCapture: (String, CaptureKind) -> Capture,
 ) {
     private val draft = CaptureDraft()
@@ -53,7 +54,35 @@ internal class QuickCaptureSession(
     var duplicateStatus by mutableStateOf<String?>(null)
         private set
     private var duplicateGeneration = 0
-    val canClose get() = !saving
+    var saved by mutableStateOf(false)
+        private set
+    var undoing by mutableStateOf(false)
+        private set
+    var canUndo by mutableStateOf(false)
+        private set
+    var undoError by mutableStateOf<String?>(null)
+        private set
+    private var undoItem: Pair<String, String>? = null
+    val canClose get() = !saving && !undoing
+    val hasDraft get() = !saved && text.isNotEmpty()
+
+    suspend fun undo(): Boolean {
+        val (itemId, mutationId) = undoItem ?: return false
+        if (undoing) return false
+        undoing = true
+        undoError = null
+        return try {
+            store.setTrashed(itemId, true, mutationId)
+            check(store.items().any { it.id == itemId && it.trashed })
+            undoItem = null
+            canUndo = false
+            true
+        } catch (e: CancellationException) { throw e
+        } catch (_: Exception) {
+            undoError = "Could not move to Trash. Please retry undo."
+            false
+        } finally { undoing = false }
+    }
 
     private fun clearDuplicateCheck() {
         duplicateGeneration++
@@ -90,7 +119,7 @@ internal class QuickCaptureSession(
     }
 
     suspend fun save(): Boolean {
-        if (saving) return false
+        if (saving || saved) return false
         val (capture, revision) = try {
             draft.begin(newCapture)
         } catch (e: IllegalArgumentException) {
@@ -103,6 +132,9 @@ internal class QuickCaptureSession(
         return try {
             store.capture(capture)
             draft.committed(capture, revision)
+            undoItem = capture.id to newMutationId()
+            canUndo = true
+            saved = true
             true
         } catch (e: CancellationException) {
             throw e
@@ -116,13 +148,12 @@ internal class QuickCaptureSession(
 }
 
 @Composable
-internal fun QuickCapture(session: QuickCaptureSession, close: () -> Unit) {
-    var value by remember { mutableStateOf(TextFieldValue(session.text)) }
+internal fun QuickCapture(session: QuickCaptureSession, close: () -> Unit, onChanged: () -> Unit = {}) {
+    var value by remember(session) { mutableStateOf(TextFieldValue(session.text)) }
     val focus = remember { FocusRequester() }
-    var enterPressed by remember { mutableStateOf(false) }
+    var enterPressed by remember(session) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val save = { scope.launch(start = CoroutineStart.UNDISPATCHED) { if (session.save()) close() }; Unit }
-    LaunchedEffect(session.saving) { if (!session.saving) focus.requestFocus() }
+    val save = { scope.launch(start = CoroutineStart.UNDISPATCHED) { if (session.save()) onChanged() }; Unit }
     StashTheme {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(16.dp).onPreviewKeyEvent { event ->
@@ -131,41 +162,54 @@ internal fun QuickCapture(session: QuickCaptureSession, close: () -> Unit) {
                         if (event.type == KeyEventType.KeyDown && session.canClose) close()
                         true
                     }
-                    event.key == Key.Enter && event.type == KeyEventType.KeyUp && enterPressed -> {
+                    !session.saved && event.key == Key.Enter && event.type == KeyEventType.KeyUp && enterPressed -> {
                         enterPressed = false
                         true
                     }
-                    event.key == Key.Enter && event.type == KeyEventType.KeyDown && !event.isShiftPressed && value.composition == null -> {
+                    !session.saved && event.key == Key.Enter && event.type == KeyEventType.KeyDown && !event.isShiftPressed && value.composition == null -> {
                         if (!enterPressed) { enterPressed = true; save() }
                         true
                     }
                     else -> false
                 }
             }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it; session.edit(it.text) },
-                    label = { Text("Link or text") },
-                    readOnly = session.saving,
-                    modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus),
-                )
-                val error = session.error
-                val colors = MaterialTheme.colorScheme
-                Text(
-                    text = error ?: "Enter to save · Shift+Enter for a new line · Esc to close",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (error == null) colors.onSurfaceVariant else colors.error,
-                )
-                session.duplicateStatus?.let { status ->
-                    Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = save, enabled = !session.saving, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(if (session.saving) "Saving…" else "Save to Inbox") }
-                    Button(
-                        onClick = { scope.launch(start = CoroutineStart.UNDISPATCHED) { session.checkDuplicates() } },
-                        enabled = !session.saving && !session.duplicateChecking && session.text.isNotBlank(),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text(if (session.duplicateChecking) "Checking…" else "Check for duplicates") }
+                if (session.saved) {
+                    Text(
+                        session.undoError ?: if (session.canUndo) "Saved to Inbox." else "Moved to Trash. You can restore it there.",
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    if (session.canUndo) Button(
+                        enabled = !session.undoing,
+                        onClick = { scope.launch(start = CoroutineStart.UNDISPATCHED) { if (session.undo()) onChanged() } },
+                    ) { Text(if (session.undoing) "Moving to Trash…" else "Undo capture") }
+                    Button(enabled = session.canClose, onClick = close) { Text("Done") }
+                } else {
+                    LaunchedEffect(session.saving) { if (!session.saving) focus.requestFocus() }
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { value = it; session.edit(it.text) },
+                        label = { Text("Link or text") },
+                        readOnly = session.saving,
+                        modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus),
+                    )
+                    val error = session.error
+                    val colors = MaterialTheme.colorScheme
+                    Text(
+                        text = error ?: "Enter to save · Shift+Enter for a new line · Esc to close",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (error == null) colors.onSurfaceVariant else colors.error,
+                    )
+                    session.duplicateStatus?.let { status ->
+                        Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = save, enabled = !session.saving, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(if (session.saving) "Saving…" else "Save to Inbox") }
+                        Button(
+                            onClick = { scope.launch(start = CoroutineStart.UNDISPATCHED) { session.checkDuplicates() } },
+                            enabled = !session.saving && !session.duplicateChecking && session.text.isNotBlank(),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) { Text(if (session.duplicateChecking) "Checking…" else "Check for duplicates") }
+                    }
                 }
             }
         }
