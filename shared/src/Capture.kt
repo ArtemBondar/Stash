@@ -94,7 +94,7 @@ interface CaptureStore {
     suspend fun setTrashed(itemId: String, trashed: Boolean, mutationId: String)
 }
 
-internal suspend fun exactDuplicateCounts(store: CaptureStore, text: String): Map<InboxDestination, Int> =
+suspend fun exactDuplicateCounts(store: CaptureStore, text: String): Map<InboxDestination, Int> =
     store.items(text).filter { it.text == text }.groupingBy {
         when {
             it.trashed -> InboxDestination.TRASH

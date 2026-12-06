@@ -49,7 +49,7 @@ Saved standalone HTTP and HTTPS links have an **Open link** action that hands th
 
 Inbox search runs entirely offline over original text, including URLs. It uses case-insensitive literal substring matching; `%` and `_` have no special meaning. It does not normalize accents or rank results. The current implementation loads the local inbox and filters it in Kotlin, which is simple but will need a scalable index for large inboxes.
 
-Use **Check for duplicates** in quick capture to look for an exact, case-sensitive match in local items. The result is advisory and reflects the items at the time of the check; you can still save another copy. Checking is optional and works offline.
+Use **Check for duplicates** in quick capture to look for an exact, case-sensitive match in local items. The result is advisory and reflects the items at the time of the check; you can still save another copy. This check is also available in the desktop Quick capture window, including when opened from the tray or global shortcut. Checking is optional and works offline.
 
 In narrow windows, quick capture and Inbox share one scrolling view. Wider windows show quick capture, Inbox, and item details side by side. Select an Inbox row to read or copy its full original text. Use **Save to Inbox** or press **Ctrl+Enter** (**Command+Enter** on macOS) in the capture editor. Enter on its own can add a line to a note.
 
