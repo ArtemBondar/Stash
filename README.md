@@ -10,6 +10,8 @@ On Android, **Save clipboard text** reads one plain-text clipboard item only whe
 
 After a quick capture is saved locally, **Undo last capture** moves it to Trash, where it can be restored. The undo control lasts for the current app session and refers to the latest successful quick capture.
 
+Desktop Quick capture shows **Undo capture** after a successful save; undo moves the item to Trash, where it can be restored. Close the confirmation with **Done** or Escape. Starting another quick capture dismisses the previous undo opportunity. The standalone Quick capture window remains open for this confirmation.
+
 Quick capture’s optional duplicate check counts exact matches in Inbox, Archive and Trash and offers a search in each location. Searching may also return partial or case-insensitive matches; the draft remains available to save.
 
 The library’s Unfiled view shows active items without a collection, including items with tags. Archived and trashed items remain in their respective views.
