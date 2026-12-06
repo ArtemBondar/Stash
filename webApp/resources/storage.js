@@ -521,6 +521,26 @@ globalThis.stashPersist = (ok, fail) => {
   if (!navigator.storage || !navigator.storage.persist) { fail('Persistent storage is unavailable in this browser.'); return; }
   navigator.storage.persist().then(granted => ok(granted ? 'Persistent storage granted.' : 'Persistent storage was not granted; your browser may evict saved items.'), () => fail('Could not request persistent storage.'));
 };
+// These browser-wide values are estimates for this origin, not a backup guarantee.
+globalThis.stashStorageHealth = async report => {
+  let persistence = 'unavailable';
+  let estimate = 'unavailable';
+  try {
+    if (navigator.storage && navigator.storage.persisted) {
+      persistence = await navigator.storage.persisted() ? 'granted' : 'not granted';
+    }
+  } catch (_) { /* Report the other value if available. */ }
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const {usage, quota} = await navigator.storage.estimate();
+      if (Number.isFinite(usage) && usage >= 0 && Number.isFinite(quota) && quota >= 0) {
+        const mib = bytes => (bytes / (1024 * 1024)).toFixed(1);
+        estimate = `${mib(usage)} MiB used of approximately ${mib(quota)} MiB`;
+      }
+    }
+  } catch (_) { /* The estimate is optional. */ }
+  report(`Persistent storage: ${persistence}. Storage estimate: ${estimate}. Export backups regularly.`);
+};
 globalThis.stashExport = async () => {
   const db = await openDatabase();
   const tx = db.transaction(['items', 'outbox', 'favoriteMutations', 'readLaterMutations', 'archivedMutations', 'trashedMutations', 'collections', 'collectionMutations', 'collectionDeletions', 'collectionRenames', 'tags', 'tagMutations', 'tagRenames', 'tagDeletions'], 'readonly');

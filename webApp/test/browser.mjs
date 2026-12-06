@@ -69,7 +69,17 @@ try {
     await send('Input.dispatchMouseEvent', {type:'mousePressed', x, y, button:'left', clickCount:1});
     await send('Input.dispatchMouseEvent', {type:'mouseReleased', x, y, button:'left', clickCount:1});
   }
-  if (process.argv.includes('--installable-only')) {
+  if (process.argv.includes('--storage-health-only')) {
+    await send('Network.enable');
+    await send('Network.emulateNetworkConditions', {offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1});
+    await evaluate(`Object.defineProperty(navigator, 'storage', {configurable:true, value:{persisted:async () => false, estimate:async () => ({usage:1048576, quota:10485760})}})`);
+    await clickControl(n => n.name?.value === 'Check storage' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value?.includes('Persistent storage: not granted. Storage estimate: 1.0 MiB used of approximately 10.0 MiB')), 'storage health');
+    await evaluate(`Object.defineProperty(navigator, 'storage', {configurable:true, value:{persisted:async () => true, estimate:async () => {throw new Error('unavailable')}}})`);
+    await clickControl(n => n.name?.value === 'Check storage' && n.role?.value === 'button');
+    await until(async () => (await send('Accessibility.getFullAXTree')).nodes.some(n => n.name?.value?.includes('Persistent storage: granted. Storage estimate: unavailable')), 'partial storage health');
+    console.log('PASS: storage health is available offline and reports partial browser support');
+  } else if (process.argv.includes('--installable-only')) {
     const manifest = await send('Page.getAppManifest');
     assert.equal(manifest.errors.length, 0, JSON.stringify(manifest.errors));
     assert.equal(JSON.parse(manifest.data).display, 'standalone');

@@ -65,7 +65,15 @@ jobs:
       - run: node webApp/test/markdown-export.mjs
       - run: node webApp/test/offline-status.mjs
       - run: node webApp/test/service-worker.mjs
+      - run: node webApp/test/storage-health.mjs
+      - run: node webApp/test/installable.mjs
       - run: ./kotlin build -m webApp
+      - name: Check browser storage and installability
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: |
+          node --experimental-websocket webApp/test/browser.mjs --storage-health-only
+          node --experimental-websocket webApp/test/browser.mjs --installable-only
 
   android:
     name: Android tests and build
