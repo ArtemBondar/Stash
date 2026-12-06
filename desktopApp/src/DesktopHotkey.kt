@@ -10,8 +10,20 @@ import java.nio.file.StandardCopyOption
 import javax.swing.SwingUtilities
 
 // Carbon virtual key codes are physical keys and therefore independent of keyboard layout.
-internal val hotkeyKeys = linkedMapOf("F1" to 122, "F2" to 120, "F3" to 99, "F4" to 118, "F5" to 96, "F6" to 97, "F7" to 98, "F8" to 100, "F9" to 101, "F10" to 109, "F11" to 103, "F12" to 111)
-private const val allowedModifiers = 256 or 2048 or 4096 // Command, Option, Control
+internal val hotkeyKeys = linkedMapOf(
+    "F1" to 122, "F2" to 120, "F3" to 99, "F4" to 118, "F5" to 96, "F6" to 97,
+    "F7" to 98, "F8" to 100, "F9" to 101, "F10" to 109, "F11" to 103, "F12" to 111,
+    // macOS kVK_ANSI_* codes identify physical positions on a US keyboard.
+    "A" to 0, "B" to 11, "C" to 8, "D" to 2, "E" to 14, "F" to 3, "G" to 5,
+    "H" to 4, "I" to 34, "J" to 38, "K" to 40, "L" to 37, "M" to 46,
+    "N" to 45, "O" to 31, "P" to 35, "Q" to 12, "R" to 15, "S" to 1,
+    "T" to 17, "U" to 32, "V" to 9, "W" to 13, "X" to 7, "Y" to 16, "Z" to 6,
+    "0" to 29, "1" to 18, "2" to 19, "3" to 20, "4" to 21,
+    "5" to 23, "6" to 22, "7" to 26, "8" to 28, "9" to 25,
+)
+private const val requiredModifiers = 256 or 2048 or 4096 // Command, Option, Control
+private const val shiftModifier = 512
+private const val allowedModifiers = requiredModifiers or shiftModifier
 
 internal data class HotkeyConfig(val modifiers: Int, val keyCode: Int) {
     override fun toString() = "$modifiers:$keyCode"
@@ -21,7 +33,7 @@ internal data class HotkeyConfig(val modifiers: Int, val keyCode: Int) {
             if (parts.size != 2) return null
             val modifiers = parts[0].toIntOrNull() ?: return null
             val key = parts[1].toIntOrNull() ?: return null
-            if (modifiers == 0 || modifiers and allowedModifiers != modifiers || key !in hotkeyKeys.values) return null
+            if (modifiers and requiredModifiers == 0 || modifiers and allowedModifiers != modifiers || key !in hotkeyKeys.values) return null
             return HotkeyConfig(modifiers, key)
         }
     }
@@ -111,23 +123,25 @@ internal fun registerMacHotkey(config: HotkeyConfig, activate: () -> Unit): Auto
 
 internal fun configureDesktopHotkey(manager: DesktopHotkeyManager, title: String) {
     val current = manager.config
-    val key = javax.swing.JComboBox((listOf("Choose a function key") + hotkeyKeys.keys).toTypedArray())
+    val key = javax.swing.JComboBox((listOf("Choose a key") + hotkeyKeys.keys).toTypedArray())
     if (current != null) key.selectedItem = hotkeyKeys.entries.first { it.value == current.keyCode }.key
     val command = javax.swing.JCheckBox("Command", current?.modifiers?.and(256) != 0 && current != null)
     val option = javax.swing.JCheckBox("Option", current?.modifiers?.and(2048) != 0 && current != null)
     val control = javax.swing.JCheckBox("Control", current?.modifiers?.and(4096) != 0 && current != null)
+    val shift = javax.swing.JCheckBox("Shift", current?.modifiers?.and(shiftModifier) != 0 && current != null)
     val panel = javax.swing.JPanel().apply {
         layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
-        add(javax.swing.JLabel("Choose a function key and at least one modifier."))
-        add(key); add(command); add(option); add(control)
+        add(javax.swing.JLabel("Choose a key and Command, Option, or Control. Shift is optional."))
+        add(javax.swing.JLabel("Letter and number keys use physical US keyboard positions."))
+        add(key); add(command); add(option); add(control); add(shift)
     }
     val options = arrayOf("Save", "Disable", "Cancel")
     when (javax.swing.JOptionPane.showOptionDialog(null, panel, title, javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE, null, options, options[2])) {
         0 -> {
-            val modifiers = (if (command.isSelected) 256 else 0) or (if (option.isSelected) 2048 else 0) or (if (control.isSelected) 4096 else 0)
+            val modifiers = (if (command.isSelected) 256 else 0) or (if (option.isSelected) 2048 else 0) or (if (control.isSelected) 4096 else 0) or (if (shift.isSelected) shiftModifier else 0)
             val keyCode = hotkeyKeys[key.selectedItem as String]
-            if (modifiers == 0 || keyCode == null) {
-                javax.swing.JOptionPane.showMessageDialog(null, "Choose a function key and at least one modifier.", "Shortcut not saved", javax.swing.JOptionPane.ERROR_MESSAGE)
+            if (modifiers and requiredModifiers == 0 || keyCode == null) {
+                javax.swing.JOptionPane.showMessageDialog(null, "Choose a key and Command, Option, or Control.", "Shortcut not saved", javax.swing.JOptionPane.ERROR_MESSAGE)
                 return
             }
             manager.change(HotkeyConfig(modifiers, keyCode)).exceptionOrNull()?.let {
