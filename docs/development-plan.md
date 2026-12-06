@@ -148,7 +148,7 @@ The iOS share extension offers Cancel while reading shared content, after a read
 
 For a share with multiple attachments, a read retry requests only the failed attachments. Successfully read values remain in memory for that extension request and retain their original order; nothing is published until every attachment has been read. Cancelling or termination before publication still leaves the source app responsible for the unsaved share.
 
-Duplicate checking is an optional, on-demand local lookup for exact original text, including case and whitespace. It does not block capture or remove items; a result is a snapshot and can become stale when another device or window changes the library. Broader similarity matching is deferred. The focused browser interaction check is `node webApp/test/browser.mjs --duplicates-only` after building the web app.
+Duplicate checking is an optional, on-demand local lookup for exact original text, including case and whitespace. Desktop Quick capture reports counts by Inbox, Archive and Trash. It does not block capture or remove items; a result is a snapshot and can become stale when another device or window changes the library. Broader similarity matching is deferred. The focused browser interaction check is `node webApp/test/browser.mjs --duplicates-only` after building the web app.
 
 Saved standalone HTTP(S) captures can be opened in the platform browser from the Inbox. This explicit action leaves the stored original unchanged and does not fetch metadata or add offline article support. Browser links use a new tab with opener access disabled; browser pop-up blocking may be silent. The focused browser check is `node webApp/test/browser.mjs --open-link-only` after the web build.
 

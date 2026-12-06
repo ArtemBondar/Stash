@@ -99,7 +99,14 @@ internal class QuickCaptureSession(
         try {
             val counts = exactDuplicateCounts(store, input)
             if (request == duplicateGeneration) {
-                duplicateStatus = if (counts.isNotEmpty()) "An exact match already exists. You can still save." else "No exact match found."
+                duplicateStatus = if (counts.isEmpty()) {
+                    "No exact match found."
+                } else {
+                    val locations = listOf(InboxDestination.INBOX, InboxDestination.ARCHIVE, InboxDestination.TRASH)
+                        .mapNotNull { location -> counts[location]?.let { "${location.label} $it" } }
+                        .joinToString(" · ")
+                    "Exact matches: $locations. You can still save."
+                }
             }
         } catch (e: CancellationException) {
             throw e
