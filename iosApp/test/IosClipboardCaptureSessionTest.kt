@@ -9,10 +9,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class ClipboardCaptureSessionTest {
+class IosClipboardCaptureSessionTest {
     @Test fun blankTextIsRejectedWithoutWriting() = runBlocking {
         var writes = 0
-        val session = ClipboardCaptureSession(
+        val session = IosClipboardCaptureSession(
             create = { text -> Capture("id", text, classifyCapture(text), 1) },
             persist = { writes++ }, trash = { _, _ -> }, isTrashed = { true }, newMutationId = { "undo" },
         )
@@ -24,7 +24,7 @@ class ClipboardCaptureSessionTest {
 
     @Test fun retryKeepsOriginalTextAndIdentityAfterAnUncertainSave() = runBlocking {
         val attempts = mutableListOf<Capture>()
-        val session = ClipboardCaptureSession(
+        val session = IosClipboardCaptureSession(
             create = { text -> Capture("id", text, classifyCapture(text), 123) },
             persist = { item -> attempts += item; if (attempts.size == 1) error("uncertain") },
             trash = { _, _ -> }, isTrashed = { true }, newMutationId = { "undo" },
@@ -43,7 +43,7 @@ class ClipboardCaptureSessionTest {
         val committed = CompletableDeferred<Unit>()
         val trashed = CompletableDeferred<Unit>()
         var mutationId: String? = null
-        val session = ClipboardCaptureSession(
+        val session = IosClipboardCaptureSession(
             create = { text -> Capture("id", text, classifyCapture(text), 1) },
             persist = { committed.await() },
             trash = { _, mutation -> mutationId = mutation; trashed.await() },
@@ -65,7 +65,7 @@ class ClipboardCaptureSessionTest {
 
     @Test fun failedUndoKeepsMutationIdentityForRetry() = runBlocking {
         val mutations = mutableListOf<String>()
-        val session = ClipboardCaptureSession(
+        val session = IosClipboardCaptureSession(
             create = { text -> Capture("id", text, classifyCapture(text), 1) },
             persist = {}, trash = { _, mutation -> mutations += mutation; if (mutations.size == 1) error("uncertain") },
             isTrashed = { true }, newMutationId = { "mutation" },

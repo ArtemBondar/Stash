@@ -130,6 +130,7 @@ jobs:
             ~/Library/Caches/JetBrains/Kotlin/download.cache
           key: ios-downloads-v1-${{ runner.os }}-${{ runner.arch }}-xcode-26.4-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', '**/module.yaml') }}
       - run: ./kotlin test -m shared -p iosSimulatorArm64
+      - run: ./kotlin test -m iosApp -p iosSimulatorArm64
       - run: ./kotlin build -p iosSimulatorArm64
       - name: Package iOS simulator app
         if: inputs.upload_release_artifacts
